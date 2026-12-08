@@ -1,0 +1,55 @@
+name: Build NULL SNUK iOS IPA
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build-ipa:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen and FFmpeg
+        run: |
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          command -v ffmpeg >/dev/null 2>&1 || brew install ffmpeg
+
+      - name: Convert OGG audio to iOS-native M4A (AAC)
+        run: |
+          if [ -f "Resources/GameAssets/audio/null_snuk.ogg" ]; then
+            ffmpeg -y -i "Resources/GameAssets/audio/null_snuk.ogg" -c:a aac -b:a 128k "Resources/GameAssets/audio/null_snuk.m4a"
+            rm -f "Resources/GameAssets/audio/null_snuk.ogg"
+          fi
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      - name: Build unsigned Release .app for iphoneos (ARM64)
+        run: |
+          xcodebuild \
+            -project NULL_SNUK.xcodeproj \
+            -scheme NULL_SNUK \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            build
+
+      - name: Package NULL_SNUK_iOS.ipa
+        run: |
+          mkdir -p Payload
+          cp -r build/Build/Products/Release-iphoneos/NULL_SNUK.app Payload/NULL_SNUK.app
+          zip -r -9 NULL_SNUK_iOS.ipa Payload
+          ls -lh NULL_SNUK_iOS.ipa
+
+      - name: Upload IPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: NULL_SNUK_iOS
+          path: NULL_SNUK_iOS.ipa
