@@ -1,0 +1,16 @@
+{
+  "name": "NULL SNUK",
+  "short_name": "NULL SNUK",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#787878",
+  "theme_color": "#787878",
+  "icons": [
+    {
+      "src": "icon.png",
+      "sizes": "1024x1024",
+      "type": "image/png"
+    }
+  ]
+}
