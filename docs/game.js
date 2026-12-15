@@ -238,7 +238,7 @@
   let hardcoreCrash = false, fullbright = false;
   let quickPlayMode = false, campaignChapter = 1, pacifistRoute = false;
   let storySeqId = 0, storyIndex = 0, storyReveal = 0, storyReplyOverride = null, currentStory = [];
-  let cutsceneId = 0, cutsceneIndex = 0, cutsceneTotalSteps = 1;
+  let dialogueFreezeMs = 0, cutsceneId = 0, cutsceneIndex = 0, cutsceneTotalSteps = 1;
   let cutsceneStepTimeMs = 0, cutsceneStepDurationMs = 3800;
   let dialogueReveal = 0, currentCutscene = [];
   let fxSpawnAccumMs = 0, cutCamX = 3200, cutCamY = 150, cutCamZ = 980, cutCamYaw = 0;
@@ -371,6 +371,19 @@
     playSfx("sfx_pickup");
   }
 
+  function freezeAndRepositionBossForSafeResume(stunMs) {
+    bossPath = null; bossPathIdx = 0; bossStepAccMs = 0; projectiles.length = 0;
+    bossStunMs = Math.max(bossStunMs, stunMs);
+    playerHurtIframesMs = Math.max(playerHurtIframesMs, 3000);
+    let bx = spawnBX, by = spawnBY, bestD2 = -1;
+    for (const fl of floors) {
+      const d2 = (fl.x - playerX) ** 2 + (fl.z - playerY) ** 2;
+      if (d2 >= 1400 * 1400 && !collidesEntity(fl.x, fl.z, 24, true)) { bossX = fl.x; bossY = fl.z; return; }
+      if (d2 > bestD2 && !collidesEntity(fl.x, fl.z, 24, true)) { bestD2 = d2; bx = fl.x; by = fl.z; }
+    }
+    bossX = bx; bossY = by;
+  }
+
   function storyAdvance() {
     if (screenState !== SCREEN_STORY) return;
     const st = currentStory[storyIndex];
@@ -379,97 +392,164 @@
     if (st && st.cA && !storyReplyOverride) return;
     storyReplyOverride = null; storyIndex++; storyReveal = 0;
     if (storyIndex >= currentStory.length) {
-      if (storySeqId === 0) { screenState = SCREEN_PLAYING; questText = "ГЛАВА 1: Собери 1-й Якорь по компасу!"; bossPhase = 1; bossCorrupted = true; playMusic(); }
+      if (storySeqId === 0) { screenState = SCREEN_PLAYING; questText = "ГЛАВА 1: Собери 1-й Якорь по компасу!"; bossPhase = 0; headstartMs = 12000; bossCorrupted = true; playMusic(); }
       else if (storySeqId === 1) enterFnafWorld();
-      else if (storySeqId === 2) { screenState = SCREEN_PLAYING; weaponUnlocked[WEP_RIFLE] = true; currentWeapon = WEP_RIFLE; playerHp = MAX_PLAYER_HP; questText = "ГЛАВА 3: Найди 2-й Якорь! (Код 4242)"; playMusic(); }
+      else if (storySeqId === 2) { screenState = SCREEN_PLAYING; weaponUnlocked[WEP_RIFLE] = true; currentWeapon = WEP_RIFLE; playerHp = Math.max(playerHp, MAX_PLAYER_HP); freezeAndRepositionBossForSafeResume(5500); questText = "ГЛАВА 3: Найди 2-й Якорь! (Код 4242)"; playMusic(); }
       else if (storySeqId === 3) startFnfBattle(0, 1);
-      else if (storySeqId === 4) { screenState = SCREEN_PLAYING; weaponUnlocked[WEP_BFG] = true; currentWeapon = WEP_BFG; playerHp = MAX_PLAYER_HP; questText = "ГЛАВА 4: 3-й Якорь в Подвале!"; playMusic(); }
+      else if (storySeqId === 4) { screenState = SCREEN_PLAYING; weaponUnlocked[WEP_BFG] = true; currentWeapon = WEP_BFG; playerHp = Math.max(playerHp, MAX_PLAYER_HP); freezeAndRepositionBossForSafeResume(5500); questText = "ГЛАВА 4: 3-й Якорь в Подвале!"; playMusic(); }
       else if (storySeqId === 5) enterUndertale();
       else startFnfBattle(1, 2);
     } else playSfx("sfx_ut_blip");
   }
 
-  // ---- FNaF World Engine ----
+  // ---- FNaF World Tactical Action RPG ----
   const fw = {
-    wave: 1, selectedHero: 0, giftBoxes: 1, shieldMs: 0, atkBuffMs: 0,
-    banner: "ВОЛНА 1! Выбери героя и атакуй!", elapsedMs: 0, result: 0, resultMs: 0,
+    wave: 1, selectedHero: 0, selectedEnemy: 0, giftBoxes: 1, shieldMs: 0, atkBuffMs: 0,
+    combo: 0, comboMs: 0, overdrive: 20, parryCdMs: 0, parryActive: false, byteMs: 0,
+    banner: "ВОЛНА 1! Лови красную атаку ПАРИРОВАНИЕМ!", elapsedMs: 0, result: 0, resultMs: 0,
     heroes: [], enemies: [], popups: [], visuals: []
   };
   function enterFnafWorld() {
-    dangerProximity = 0; cameraShake = 0; inputFiring = false;
-    fw.wave = 1; fw.selectedHero = 0; fw.giftBoxes = 1; fw.shieldMs = 0; fw.atkBuffMs = 0;
+    dangerProximity = 0; cameraShake = 0; inputMoveX = 0; inputMoveY = 0; inputFiring = false;
+    bossPath = null; bossPathIdx = 0; bossStepAccMs = 0; projectiles.length = 0;
+    fw.wave = 1; fw.selectedHero = 0; fw.selectedEnemy = 0; fw.giftBoxes = 1; fw.shieldMs = 0; fw.atkBuffMs = 0;
+    fw.combo = 0; fw.comboMs = 0; fw.overdrive = 20; fw.parryCdMs = 0; fw.parryActive = false; fw.byteMs = 0;
     fw.elapsedMs = 0; fw.result = 0; fw.resultMs = 0; fw.popups = []; fw.visuals = [];
-    fw.banner = "ВОЛНА 1! Жми цветные приёмы!";
+    fw.banner = "ВОЛНА 1/3: Сбей щиты и жми ПАРИРОВАТЬ!";
     fw.heroes = [
-      { name: "ЛУНТИК", sp: "luntik", hp: 160, maxHp: 160, atb: 1, spd: 0.34, lx: 0, fl: 0, sk: [
-        { name: "Лунный Хилач", col: "#ff66b2", kind: 0, pwr: 48 }, { name: "Подарки (Auto)", col: "#ff66b2", kind: 1, pwr: 1 }, { name: "Звёздная Песня", col: "#44ee77", kind: 2, pwr: 52 } ] },
-      { name: "БОЙФРЕНД", sp: "bf_idle", hp: 145, maxHp: 145, atb: 0.72, spd: 0.39, lx: 0, fl: 0, sk: [
-        { name: "Пицца-Вил 2", col: "#ff3b4d", kind: 2, pwr: 66 }, { name: "Бросок Мик.", col: "#ff3b4d", kind: 3, pwr: 115 }, { name: "Бибоп Буст!", col: "#ff9933", kind: 4, pwr: 1 } ] },
-      { name: "БАБА КАПА", sp: "baba_kapa", hp: 175, maxHp: 175, atb: 0.52, spd: 0.31, lx: 0, fl: 0, sk: [
-        { name: "Малин. Пирог+", col: "#ff66b2", kind: 5, pwr: 70 }, { name: "Неон-Щит", col: "#33d6ff", kind: 6, pwr: 7000 }, { name: "Гор. Чайник", col: "#ff3b4d", kind: 3, pwr: 90 } ] },
-      { name: "ГЕНЕРАЛ ШЕР", sp: "sher", hp: 195, maxHp: 195, atb: 0.36, spd: 0.29, lx: 0, fl: 0, sk: [
-        { name: "Анскрю 2 (Шанс!)", col: "#ff9933", kind: 7, pwr: 999 }, { name: "Кэннон-Залп", col: "#ff3b4d", kind: 2, pwr: 78 }, { name: "Приказ: Вперёд!", col: "#33d6ff", kind: 4, pwr: 1 } ] }
+      { name: "ЛУНТИК", sp: "luntik", hp: 180, maxHp: 180, atb: 1, spd: 0.38, lx: 0, fl: 0, sk: [
+        { name: "Звёздная Метка", tag: "МЕТКА x2", col: "#bb55ff", kind: 9, pwr: 32 },
+        { name: "Лунный Хил", tag: "ХИЛ+ЩИТ", col: "#ff66b2", kind: 0, pwr: 45 },
+        { name: "Gift Boxes", tag: "АВТО-РЕС", col: "#ff9933", kind: 1, pwr: 1 } ] },
+      { name: "БОЙФРЕНД", sp: "bf_idle", hp: 190, maxHp: 190, atb: 0.80, spd: 0.44, lx: 0, fl: 0, sk: [
+        { name: "Mic Stun", tag: "ПРЕРВАТЬ", col: "#ff3b4d", kind: 8, pwr: 95 },
+        { name: "Beep Volley", tag: "3x ЩИТОЛОМ", col: "#33d6ff", kind: 2, pwr: 30 },
+        { name: "Rap Hype", tag: "ATB+УЛЬТА", col: "#ff9933", kind: 4, pwr: 20 } ] },
+      { name: "БАБА КАПА", sp: "baba_kapa", hp: 220, maxHp: 220, atb: 0.72, spd: 0.35, lx: 0, fl: 0, sk: [
+        { name: "Малин. Залп", tag: "ОЖОГ AoE", col: "#ff3b4d", kind: 2, pwr: 42 },
+        { name: "Пирог Всем", tag: "ХИЛ+РЕС", col: "#ff66b2", kind: 5, pwr: 70 },
+        { name: "Чайный Щит", tag: "ЩИТ 55%", col: "#44ee77", kind: 6, pwr: 7500 } ] },
+      { name: "ГЕН. ШЕР", sp: "sher", hp: 250, maxHp: 250, atb: 0.65, spd: 0.34, lx: 0, fl: 0, sk: [
+        { name: "Unscrew 42", tag: "КАЗНЬ <35%", col: "#ff3b4d", kind: 7, pwr: 135 },
+        { name: "Pizza Wheel", tag: "4x AoE", col: "#33d6ff", kind: 2, pwr: 26 },
+        { name: "Боевой Клич", tag: "УРОН+УЛЬТА", col: "#ff9933", kind: 4, pwr: 25 } ] }
     ];
     spawnFnafWave(1);
     screenState = SCREEN_FNAF_WORLD;
     playMusicTrack("audio/fnafw_battle.wav", true);
   }
   function spawnFnafWave(w) {
-    fw.wave = w; fw.enemies = [];
-    if (w === 1) {
-      fw.enemies.push({ name: "Глитч-Паук", sp: "fw_spider", hp: 145, maxHp: 145, dmg: 20, t: 2400, p: 3000, lx: 0, fl: 0 });
-      fw.enemies.push({ name: "Баг-Светлячок", sp: "fw_spider", hp: 130, maxHp: 130, dmg: 18, t: 3100, p: 3200, lx: 0, fl: 0 });
-      fw.banner = "ВОЛНА 1/3: ВТОРЖЕНИЕ ГЛИТЧ-ПАУКОВ!";
-    } else if (w === 2) {
-      fw.enemies.push({ name: "Фантом Шнюк", sp: "fw_phantom", hp: 220, maxHp: 220, dmg: 26, t: 2000, p: 2900, lx: 0, fl: 0 });
-      fw.enemies.push({ name: "Тень Подвала", sp: "fw_spider", hp: 175, maxHp: 175, dmg: 22, t: 2600, p: 3100, lx: 0, fl: 0 });
-      fw.banner = "ВОЛНА 2/3: ФАНТОМНЫЙ ДУЭТ!";
-    } else {
-      fw.enemies.push({ name: "FLIPSIDE NULL SNUK", sp: "roma", hp: 390, maxHp: 390, dmg: 32, t: 1800, p: 2500, lx: 0, fl: 0 });
-      fw.banner = "ВОЛНА 3/3: БОСС FLIPSIDE!";
+    fw.wave = w; fw.enemies = []; fw.selectedEnemy = 0;
+    const mk = (name, sp, hp, dmg, p, role, armor) => ({ name, sp, hp, maxHp: hp, dmg, t: p * 0.72, p, role, armor, tel: 0, stun: 0, mark: 0, burn: 0, burnAcc: 0, lx: 0, fl: 0 });
+    if (w === 1) { fw.enemies.push(mk("ГЛИТЧ-ПАУК", "fw_spider", 150, 24, 2300, 0, 0), mk("ЩИТ-БОТ", "fw_spider", 130, 22, 2900, 1, 2)); fw.banner = "ВОЛНА 1/3: Сбей щиты и жми ПАРИРОВАТЬ!"; }
+    else if (w === 2) { fw.enemies.push(mk("ФАНТОМ NULL", "fw_phantom", 240, 32, 2400, 0, 1), mk("ХИЛ-ДРОН", "fw_byte_heal", 140, 20, 2700, 2, 0)); fw.banner = "ВОЛНА 2/3: Сбей Хил-Дрона в первую очередь!"; }
+    else { fw.enemies.push(mk("FLIPSIDE NULL", "roma", 500, 42, 2200, 3, 2), mk("КРИСТАЛЛ ЗАЩИТЫ", "fw_byte_laser", 150, 18, 3000, 4, 0)); fw.banner = "ВОЛНА 3/3: Сначала Кристалл, потом Босса!"; }
+  }
+  function fwPickAliveEnemy() {
+    if (fw.enemies[fw.selectedEnemy] && fw.enemies[fw.selectedEnemy].hp > 0) return;
+    const idx = fw.enemies.findIndex((e) => e.hp > 0);
+    fw.selectedEnemy = idx >= 0 ? idx : 0;
+  }
+  function fwBumpCombo(addOd) { fw.combo = Math.min(10, fw.combo + 1); fw.comboMs = 5500; fw.overdrive = Math.min(100, fw.overdrive + addOd); }
+  function fwDamageEnemy(en, ei, rawDmg, col, hx, hy, ignoreArmor) {
+    if (!en || en.hp <= 0) return;
+    const ex = 0.23, ey = 0.31 + ei * 0.24;
+    fw.visuals.push({ x0: hx, y0: hy, x1: ex, y1: ey, pr: 0, col });
+    if (!ignoreArmor && en.armor > 0) {
+      en.armor--; const chip = Math.max(8, (rawDmg / 5) | 0);
+      en.hp = Math.max(0, en.hp - chip); en.fl = 180;
+      fw.popups.push({ txt: `🛡 -${chip}`, col: "#33d6ff", nx: ex, ny: ey - 0.04, vy: -0.11, life: 950 });
+      return;
     }
+    if (!ignoreArmor && en.role === 3 && fw.enemies.some((o) => o.hp > 0 && o.role === 4)) rawDmg = Math.max(10, (rawDmg / 2) | 0);
+    if (en.mark > 0) {
+      en.mark = 0; rawDmg = Math.round(rawDmg * 2.2); fw.overdrive = Math.min(100, fw.overdrive + 12);
+      fw.popups.push({ txt: `ДЕТОНАЦИЯ!! -${rawDmg}`, col: "#bb55ff", nx: ex, ny: ey - 0.08, vy: -0.12, life: 1050 });
+    } else fw.popups.push({ txt: `-${rawDmg}`, col, nx: ex, ny: ey - 0.04, vy: -0.11, life: 950 });
+    en.hp = Math.max(0, en.hp - rawDmg); en.fl = 220;
+  }
+  function fwTryParry() {
+    if (fw.result !== 0 || fw.parryCdMs > 0) return;
+    fw.parryCdMs = 900; let ok = false;
+    fw.enemies.forEach((en, ei) => {
+      if (en.hp > 0 && en.tel > 0 && en.tel <= 1050) {
+        ok = true; en.tel = 0; en.t = en.p; en.stun = Math.max(en.stun, 2600); en.armor = Math.max(0, en.armor - 1);
+        fwBumpCombo(28); fwDamageEnemy(en, ei, 55, "#44ee77", 0.72, 0.45, false);
+        fw.popups.push({ txt: "ПАРИРОВАНИЕ!!", col: "#44ee77", nx: 0.25, ny: 0.22 + ei * 0.24, vy: -0.11, life: 1050 });
+      }
+    });
+    if (ok) { fw.banner = "ИДЕАЛЬНОЕ ПАРИРОВАНИЕ!! +28% УЛЬТА И ОГЛУШЕНИЕ!"; playSfx("sfx_fnaf_skill"); }
+    else { fw.banner = "Рано/Поздно для парирования!"; playSfx("sfx_bf_miss"); }
+  }
+  function fwUseOverdrive() {
+    if (fw.result !== 0 || fw.overdrive < 100) return;
+    fw.overdrive = 0; fwBumpCombo(0);
+    fw.heroes.forEach((h, i) => { if (h.hp > 0) { h.lx = -1; h.hp = Math.min(h.maxHp, h.hp + 55); fw.popups.push({ txt: "+55 HP", col: "#44ee77", nx: 0.78, ny: 0.24 + i * 0.14, vy: -0.1, life: 1000 }); } });
+    fw.enemies.forEach((en, ei) => { if (en.hp > 0) { en.armor = 0; en.tel = 0; en.stun = Math.max(en.stun, 3200); fwDamageEnemy(en, ei, 250, "#bb55ff", 0.72, 0.48, true); } });
+    fw.banner = "⚡ МЕГА-УЛЬТА ОТРЯДА! ЩИТЫ РАЗБИТЫ И ВРАГИ ОГЛУШЕНЫ!";
+    playSfx("sfx_bfg"); playSfx("sfx_victory");
   }
   function fwUseSkill(idx) {
-    const hr = fw.heroes[fw.selectedHero];
+    const hi = fw.selectedHero, hr = fw.heroes[hi];
     if (!hr || hr.hp <= 0 || hr.atb < 1 || fw.result !== 0) return;
     const sk = hr.sk[idx]; if (!sk) return;
+    fwPickAliveEnemy();
     hr.atb = 0; hr.lx = -1;
-    const atkMult = fw.atkBuffMs > 0 ? 1.45 : 1.0;
-    if (sk.kind === 0 || sk.kind === 5) {
-      for (const h of fw.heroes) {
-        if (sk.kind === 5 && h.hp <= 0) h.hp = 60;
-        if (h.hp > 0) h.hp = Math.min(h.maxHp, h.hp + sk.pwr);
-      }
-      fw.popups.push({ txt: `+${sk.pwr} HP!`, col: "#44ff88", nx: 0.72, ny: 0.45, vy: -0.1, life: 1100 });
-      playSfx("sfx_fnaf_heal");
+    const mult = (fw.atkBuffMs > 0 ? 1.35 : 1.0) * (1 + 0.15 * Math.min(8, Math.max(0, fw.combo - 1)));
+    const hx = 0.76, hy = 0.24 + hi * 0.14;
+    if (hi === 1) playSfx(idx === 0 ? "bf_note_4" : "bf_note_7");
+    else if (sk.kind === 0 || sk.kind === 5 || sk.kind === 6) playSfx("sfx_fnaf_heal");
+    else playSfx("sfx_fnaf_skill");
+
+    if (sk.kind === 0) {
+      fw.heroes.forEach((h, i) => { if (h.hp > 0) { h.hp = Math.min(h.maxHp, h.hp + sk.pwr); fw.popups.push({ txt: `+${sk.pwr}`, col: "#44ee77", nx: 0.78, ny: 0.23 + i * 0.14, vy: -0.1, life: 1000 }); } });
+      fw.shieldMs = Math.max(fw.shieldMs, 4000); fw.overdrive = Math.min(100, fw.overdrive + 12); fw.banner = `Лунный Хил: +${sk.pwr} HP и Щит 4с!`;
     } else if (sk.kind === 1) {
-      fw.giftBoxes = Math.min(2, fw.giftBoxes + 1); playSfx("sfx_fnaf_heal");
-      fw.popups.push({ txt: "GIFT BOXES!", col: "#ff66cc", nx: 0.65, ny: 0.40, vy: -0.1, life: 1100 });
-    } else if (sk.kind === 6) {
-      fw.shieldMs = sk.pwr; playSfx("sfx_fnaf_heal");
-      fw.popups.push({ txt: "NEON SHIELD!", col: "#44ddff", nx: 0.65, ny: 0.40, vy: -0.1, life: 1100 });
-    } else if (sk.kind === 4) {
-      fw.atkBuffMs = 8000;
-      for (const h of fw.heroes) if (h.hp > 0) h.atb = Math.min(1, h.atb + 0.35);
-      playSfx("sfx_fnaf_skill");
+      fw.giftBoxes = Math.min(3, fw.giftBoxes + 1); fw.overdrive = Math.min(100, fw.overdrive + 14);
+      fw.popups.push({ txt: `GIFT x${fw.giftBoxes}`, col: "#ff9933", nx: hx, ny: hy, vy: -0.1, life: 1000 }); fw.banner = "Gift Boxes: авто-воскрешение!";
     } else if (sk.kind === 2) {
-      const dmg = Math.round(sk.pwr * atkMult);
-      for (const en of fw.enemies) {
-        if (en.hp <= 0) continue;
-        en.hp = Math.max(0, en.hp - dmg); en.fl = 240;
-        fw.visuals.push({ x0: 0.7, y0: 0.45, x1: 0.25, y1: 0.45, pr: 0, col: sk.col });
-        fw.popups.push({ txt: `-${dmg}`, col: sk.col, nx: 0.25, ny: 0.36, vy: -0.12, life: 950 });
+      fwBumpCombo(14);
+      if (hi === 1) {
+        const en = fw.enemies[fw.selectedEnemy];
+        for (let k = 0; k < 3 && en && en.hp > 0; k++) fwDamageEnemy(en, fw.selectedEnemy, Math.round(sk.pwr * mult), sk.col, hx, hy, false);
+        fw.banner = "БОЙФРЕНД: 3x ЗАЛП! Щиты трещат!";
+      } else {
+        const hits = hi === 3 ? 4 : 1;
+        fw.enemies.forEach((en, ei) => {
+          if (en.hp <= 0) return;
+          if (hi === 2) en.burn = Math.max(en.burn, 4500);
+          fwDamageEnemy(en, ei, Math.round(sk.pwr * hits * mult), sk.col, hx, hy, false);
+        });
+        fw.banner = hi === 2 ? "Малиновый Ожог: урон + замедление врагов!" : "Pizza Wheel: 4x AoE сносит щиты!";
       }
-      playSfx("sfx_fnaf_skill");
-    } else {
-      let tgt = fw.enemies.find((e) => e.hp > 0);
-      if (tgt) {
-        let dmg = sk.kind === 7 ? (Math.random() < 0.32 ? tgt.hp : Math.round(95 * atkMult)) : Math.round(sk.pwr * atkMult);
-        tgt.hp = Math.max(0, tgt.hp - dmg); tgt.fl = 280;
-        fw.visuals.push({ x0: 0.7, y0: 0.45, x1: 0.25, y1: 0.45, pr: 0, col: sk.col });
-        fw.popups.push({ txt: dmg >= 200 ? "UNSCRW!!" : `-${dmg}`, col: "#ffdd44", nx: 0.26, ny: 0.38, vy: -0.12, life: 1100 });
-        playSfx("sfx_fnaf_skill");
+    } else if (sk.kind === 4) {
+      fw.atkBuffMs = 10000; fwBumpCombo(sk.pwr);
+      fw.heroes.forEach((h, i) => { if (h.hp > 0) { h.atb = Math.min(1, h.atb + 0.35); fw.popups.push({ txt: "ATB+ УРОН+", col: "#ff9933", nx: 0.76, ny: 0.24 + i * 0.14, vy: -0.1, life: 1000 }); } });
+      fw.banner = `${hr.name}: Ускорение ATB, +35% УРОН и +${sk.pwr}% УЛЬТА!`;
+    } else if (sk.kind === 5) {
+      let rev = false;
+      fw.heroes.forEach((h, i) => {
+        if (h.hp <= 0 && !rev) { h.hp = (h.maxHp / 2) | 0; h.atb = 0.65; rev = true; fw.popups.push({ txt: "REVIVE!", col: "#ff66b2", nx: 0.78, ny: 0.24 + i * 0.14, vy: -0.1, life: 1000 }); }
+        else if (h.hp > 0) { h.hp = Math.min(h.maxHp, h.hp + sk.pwr); fw.popups.push({ txt: `+${sk.pwr}`, col: "#44ee77", nx: 0.78, ny: 0.24 + i * 0.14, vy: -0.1, life: 1000 }); }
+      });
+      fw.overdrive = Math.min(100, fw.overdrive + 12); fw.banner = "Малиновый пирог восстановил силы отряда!";
+    } else if (sk.kind === 6) {
+      fw.shieldMs = sk.pwr; fw.overdrive = Math.min(100, fw.overdrive + 15);
+      fw.popups.push({ txt: "SHIELD 55%", col: "#44ee77", nx: 0.75, ny: 0.45, vy: -0.1, life: 1000 }); fw.banner = "Чайный щит снижает урон на 55%!";
+    } else if (sk.kind === 7 || sk.kind === 8) {
+      const en = fw.enemies[fw.selectedEnemy];
+      if (en && en.hp > 0) {
+        const broke = en.tel > 0;
+        if (broke) { en.tel = 0; en.t = en.p; en.stun = Math.max(en.stun, 3500); en.armor = 0; fwBumpCombo(22); fw.popups.push({ txt: "BREAK! x2", col: "#ff9933", nx: 0.24, ny: 0.20 + fw.selectedEnemy * 0.24, vy: -0.1, life: 1000 }); }
+        else fwBumpCombo(14);
+        if (sk.kind === 7 && en.role !== 3 && en.hp <= en.maxHp * 0.35) { fwDamageEnemy(en, fw.selectedEnemy, en.hp + 99, "#ff3b4d", hx, hy, true); fw.popups.push({ txt: "КАЗНЬ!!", col: "#ff3b4d", nx: 0.26, ny: 0.22 + fw.selectedEnemy * 0.24, vy: -0.1, life: 1000 }); }
+        else fwDamageEnemy(en, fw.selectedEnemy, Math.round(sk.pwr * mult * (broke ? 2 : 1)), sk.col, hx, hy, false);
+        fw.banner = broke ? "ПРЕРЫВАНИЕ!! Двойной урон и стан!" : `${hr.name}: сокрушительный удар!`;
       }
+    } else if (sk.kind === 9) {
+      fwBumpCombo(14);
+      fw.enemies.forEach((en, ei) => { if (en.hp > 0) { en.mark = 7000; fwDamageEnemy(en, ei, Math.round(sk.pwr * mult), "#bb55ff", hx, hy, false); fw.popups.push({ txt: "★ МЕТКА x2", col: "#bb55ff", nx: 0.24, ny: 0.20 + ei * 0.24, vy: -0.1, life: 1000 }); } });
+      fw.banner = "ЗВЁЗДНАЯ МЕТКА! Следующая атака взорвёт цель (2.2x)!";
     }
     for (let i = 0; i < 4; i++) if (fw.heroes[i].hp > 0 && fw.heroes[i].atb >= 1) { fw.selectedHero = i; break; }
   }
@@ -477,6 +557,8 @@
     fw.elapsedMs += dtMs;
     if (fw.shieldMs > 0) fw.shieldMs = Math.max(0, fw.shieldMs - dtMs);
     if (fw.atkBuffMs > 0) fw.atkBuffMs = Math.max(0, fw.atkBuffMs - dtMs);
+    if (fw.parryCdMs > 0) fw.parryCdMs = Math.max(0, fw.parryCdMs - dtMs);
+    if (fw.comboMs > 0) { fw.comboMs -= dtMs; if (fw.comboMs <= 0) { fw.comboMs = 0; fw.combo = 0; } }
     for (const p of fw.popups) { p.ny += p.vy * dtMs * 0.001; p.life -= dtMs; }
     fw.popups = fw.popups.filter((p) => p.life > 0);
     for (const v of fw.visuals) v.pr += dtMs * 0.0038;
@@ -500,26 +582,48 @@
     if (fw.heroes[fw.selectedHero].hp <= 0 || fw.heroes[fw.selectedHero].atb < 1) {
       for (let i = 0; i < 4; i++) if (fw.heroes[i].hp > 0 && fw.heroes[i].atb >= 1) { fw.selectedHero = i; break; }
     }
-    let aliveE = 0;
-    for (const en of fw.enemies) {
+    fwPickAliveEnemy();
+    fw.byteMs += dtMs;
+    if (fw.byteMs >= 2000) {
+      fw.byteMs = 0;
+      const tgt = fw.enemies[fw.selectedEnemy];
+      if (tgt && tgt.hp > 0) fwDamageEnemy(tgt, fw.selectedEnemy, 22, "#33d6ff", 0.54, 0.22, true);
+      const low = fw.heroes.filter((h) => h.hp > 0 && h.hp < h.maxHp).sort((a, b) => a.hp - b.hp)[0];
+      if (low) { low.hp = Math.min(low.maxHp, low.hp + 16); fw.popups.push({ txt: "+16", col: "#44ee77", nx: 0.78, ny: 0.35, vy: -0.1, life: 900 }); }
+      fw.overdrive = Math.min(100, fw.overdrive + 4);
+    }
+    let anyParry = false;
+    fw.enemies.forEach((en, ei) => {
       if (en.fl > 0) en.fl = Math.max(0, en.fl - dtMs);
+      if (en.mark > 0) en.mark = Math.max(0, en.mark - dtMs);
       if (en.lx !== 0) en.lx *= 0.85;
-      if (en.hp <= 0) continue;
-      aliveE++; en.t -= dtMs;
-      if (en.t <= 0) {
-        en.t = en.p; en.lx = 1;
-        const targets = fw.heroes.filter((h) => h.hp > 0);
-        if (targets.length > 0) {
-          const tgt = targets[(Math.random() * targets.length) | 0];
-          const dmg = Math.max(4, Math.round(en.dmg * (fw.shieldMs > 0 ? 0.45 : 1)));
-          tgt.hp = Math.max(0, tgt.hp - dmg);
-          if (tgt.hp === 0 && fw.giftBoxes > 0) { fw.giftBoxes--; tgt.hp = 65; }
-          playSfx("sfx_hurt");
-          fw.popups.push({ txt: `-${dmg}`, col: "#ff4455", nx: 0.74, ny: 0.46, vy: -0.1, life: 900 });
+      if (en.hp <= 0) return;
+      if (en.burn > 0) { en.burn -= dtMs; en.burnAcc += dtMs; if (en.burnAcc >= 900) { en.burnAcc = 0; fwDamageEnemy(en, ei, 16, "#ff9933", 0.22, 0.3 + ei * 0.24, true); } }
+      if (en.hp <= 0) return;
+      if (en.stun > 0) { en.stun = Math.max(0, en.stun - dtMs); return; }
+      if (en.tel > 0) {
+        en.tel -= dtMs;
+        if (en.tel <= 1050 && en.tel > 0) anyParry = true;
+        if (en.tel <= 0) {
+          en.tel = 0; en.t = en.p; en.lx = 1;
+          const targets = fw.heroes.filter((h) => h.hp > 0);
+          if (targets.length > 0) {
+            const t = targets[(Math.random() * targets.length) | 0], dmg = Math.max(4, Math.round(en.dmg * (fw.shieldMs > 0 ? 0.45 : 1)));
+            t.hp = Math.max(0, t.hp - dmg); fw.overdrive = Math.min(100, fw.overdrive + 6);
+            if (t.hp === 0 && fw.giftBoxes > 0) { fw.giftBoxes--; t.hp = Math.round(t.maxHp * 0.55); }
+            playSfx("sfx_hurt"); fw.popups.push({ txt: `-${dmg}`, col: "#ff4455", nx: 0.74, ny: 0.46, vy: -0.1, life: 900 });
+          }
+        }
+      } else {
+        en.t -= dtMs * (en.burn > 0 ? 0.65 : 1);
+        if (en.t <= 0) {
+          if (en.role === 2) { en.t = en.p; fw.enemies.forEach((a, ai) => { if (a.hp > 0 && a.hp < a.maxHp) { a.hp = Math.min(a.maxHp, a.hp + 40); fw.popups.push({ txt: "+40", col: "#44ee77", nx: 0.23, ny: 0.28 + ai * 0.24, vy: -0.1, life: 900 }); } }); }
+          else en.tel = 1650;
         }
       }
-    }
-    if (aliveE === 0) {
+    });
+    fw.parryActive = anyParry && fw.parryCdMs <= 0;
+    if (fw.enemies.every((e) => e.hp <= 0)) {
       if (fw.wave < 3) { spawnFnafWave(fw.wave + 1); playSfx("sfx_pickup"); }
       else { fw.result = 1; fw.resultMs = 1700; fw.banner = "FLIPSIDE СПАСЁН!!"; stopMusic(); playSfx("sfx_victory"); }
     }
@@ -610,18 +714,18 @@
     } else if (utState.phase === 4) {
       if (utState.spRev < utState.speech.length) utState.spRev += 1.4;
     } else if (utState.phase === 5) {
-      const dt = dtMs * 0.001;
+      const dt = dtMs * 0.001, prevX = utState.sx, prevY = utState.sy;
       if (utState.blue) {
-        utState.svx = utState.ix * 1.45;
-        if (utState.jmp && utState.grounded) { utState.svy = -2.25; utState.grounded = false; }
-        utState.svy += 4.8 * dt; utState.sx += utState.svx * dt; utState.sy += utState.svy * dt;
+        utState.svx = utState.ix * 1.95;
+        if ((utState.jmp || utState.iy < -0.35) && utState.grounded) { utState.svy = -2.35; utState.grounded = false; }
+        utState.svy += 5.4 * dt; utState.sx += utState.svx * dt; utState.sy += utState.svy * dt;
         if (utState.sy >= 0.88) { utState.sy = 0.88; utState.svy = 0; utState.grounded = true; }
       } else {
-        utState.svx = utState.ix * 1.45; utState.svy = utState.iy * 1.45;
+        utState.svx = utState.ix * 1.95; utState.svy = utState.iy * 1.95;
         utState.sx += utState.svx * dt; utState.sy += utState.svy * dt;
       }
-      utState.sx = Math.max(-0.92, Math.min(0.92, utState.sx));
-      utState.sy = Math.max(-0.92, Math.min(0.92, utState.sy));
+      utState.sx = Math.max(-0.90, Math.min(0.90, utState.sx));
+      utState.sy = Math.max(-0.88, Math.min(0.88, utState.sy));
 
       utState.spT -= dtMs;
       if (utState.spT <= 0) {
@@ -641,7 +745,8 @@
           if (Math.random() < 0.38) utState.blasters.push({ horiz: true, pos: 0.65, ht: 0.14, warn: 700, blast: 320 });
         }
       }
-      const moving = Math.abs(utState.sx - (utState.sx - utState.svx * dt)) > 0.004 || Math.abs(utState.svx) > 0.12 || Math.abs(utState.svy) > 0.12;
+      const moving = !!utState.dragMoved || Math.hypot(utState.sx - prevX, utState.sy - prevY) > 0.008;
+      utState.dragMoved = false;
       for (const b of utState.bullets) {
         b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dtMs;
         if (utState.ifr <= 0 && Math.abs(b.x - utState.sx) < b.hw + 0.05 && Math.abs(b.y - utState.sy) < b.hh + 0.05) {
@@ -1077,6 +1182,7 @@
       else if (npc.id === "sher") { weaponUnlocked[WEP_RIFLE] = true; currentWeapon = WEP_RIFLE; }
       else if (npc.id === "kuzya" && anchorsCollected >= 3) { weaponUnlocked[WEP_BFG] = true; currentWeapon = WEP_BFG; }
     }
+    dialogueFreezeMs = Math.max(dialogueFreezeMs, 4500);
     playSfx("sfx_pickup");
     showBanner(npc.name, msg, false, 6500);
   }
@@ -1104,14 +1210,14 @@
       pk.respawnMs = 25000; playerHp = Math.min(MAX_PLAYER_HP, playerHp + 40); playSfx("sfx_pickup");
       showBanner("ПИРОГ", "Вкусный малиновый пирог Бабы Капы! +40 HP", false, 2500);
     } else if (pk.kind === 5) {
-      notesFound++; playSfx("sfx_pickup");
+      notesFound++; dialogueFreezeMs = Math.max(dialogueFreezeMs, 4500); playSfx("sfx_pickup");
       const txt = NOTE_TEXTS[Math.max(0, Math.min(NOTE_TEXTS.length - 1, pk.id - 1))];
       showBanner(`ЗАПИСКА (${notesFound}/6)`, txt, false, 7000);
     }
   }
 
   function checkBossCatchPlayer() {
-    if (bossPhase >= 1 && bossPhase <= 3 && bossStunMs <= 0 && screenState === SCREEN_PLAYING) {
+    if (bossPhase >= 1 && bossPhase <= 3 && bossStunMs <= 0 && dialogueFreezeMs <= 0 && screenState === SCREEN_PLAYING) {
       if (rectOverlap(playerX - 16, playerY - 16, playerX + 16, playerY + 16,
                       bossX - 24, bossY - 24, bossX + 24, bossY + 24)) {
         if (Math.random() < fnfTriggerChance) {
@@ -1478,63 +1584,65 @@
       }
     }
 
-    for (let i = mobs.length - 1; i >= 0; i--) {
-      const mob = mobs[i];
-      if (!mob.alive) { mobs.splice(i, 1); continue; }
-      if (mob.hitFlashMs > 0) mob.hitFlashMs = Math.max(0, mob.hitFlashMs - dtMs);
-      const dx = playerX - mob.x, dy = playerY - mob.y, dist = Math.hypot(dx, dy);
-      if (dist < 1400 && dist > 1) {
-        const spd = mob.isClone ? 6.2 : 4.2;
-        const nx = mob.x + (dx / dist) * spd, ny = mob.y + (dy / dist) * spd;
-        if (!collidesEntity(nx, mob.y, 18, false)) mob.x = nx;
-        if (!collidesEntity(mob.x, ny, 18, false)) mob.y = ny;
-      }
-      if (dist < 48) {
-        if (mob.isClone) {
-          mob.alive = false; damagePlayer(10);
-          if (screenState !== SCREEN_PLAYING) return;
-          playSfx("sfx_glitch"); showBanner("ГАЛЛЮЦИНАЦИЯ", "Это был фейковый клон Шнюка!", true, 2200);
-        } else {
-          damagePlayer(12);
-          if (screenState !== SCREEN_PLAYING) return;
+    if (dialogueFreezeMs > 0) dialogueFreezeMs = Math.max(0, dialogueFreezeMs - dtMs);
+    if (screenState === SCREEN_PLAYING && dialogueFreezeMs <= 0) {
+      for (let i = mobs.length - 1; i >= 0; i--) {
+        const mob = mobs[i];
+        if (!mob.alive) { mobs.splice(i, 1); continue; }
+        if (mob.hitFlashMs > 0) mob.hitFlashMs = Math.max(0, mob.hitFlashMs - dtMs);
+        const dx = playerX - mob.x, dy = playerY - mob.y, dist = Math.hypot(dx, dy);
+        if (dist < 1400 && dist > 1) {
+          const spd = mob.isClone ? 6.2 : 4.2;
+          const nx = mob.x + (dx / dist) * spd, ny = mob.y + (dy / dist) * spd;
+          if (!collidesEntity(nx, mob.y, 18, false)) mob.x = nx;
+          if (!collidesEntity(mob.x, ny, 18, false)) mob.y = ny;
+        }
+        if (dist < 48) {
+          if (mob.isClone) {
+            mob.alive = false; damagePlayer(10);
+            if (screenState !== SCREEN_PLAYING) return;
+            playSfx("sfx_glitch"); showBanner("ГАЛЛЮЦИНАЦИЯ", "Это был фейковый клон Шнюка!", true, 2200);
+          } else {
+            damagePlayer(12);
+            if (screenState !== SCREEN_PLAYING) return;
+          }
         }
       }
-    }
 
-    if (bossPhase === 0) { headstartMs -= dtMs; if (headstartMs <= 0) activateBossHunt(); }
-    if (bossStunMs > 0) {
-      bossStunMs = Math.max(0, bossStunMs - dtMs);
-      bossJitterX = Math.sin(elapsedMs * 0.09) * 16; bossJitterZ = Math.cos(elapsedMs * 0.11) * 16;
-    } else { bossJitterX = 0; bossJitterZ = 0; }
+      if (bossPhase === 0) { headstartMs -= dtMs; if (headstartMs <= 0) activateBossHunt(); }
+      if (bossStunMs > 0) {
+        bossStunMs = Math.max(0, bossStunMs - dtMs);
+        bossJitterX = Math.sin(elapsedMs * 0.09) * 16; bossJitterZ = Math.cos(elapsedMs * 0.11) * 16;
+      } else { bossJitterX = 0; bossJitterZ = 0; }
 
-    if (bossPhase >= 1 && bossPhase <= 3 && bossStunMs <= 0) {
-      pathRecalcMs += dtMs;
-      if (pathRecalcMs >= 550) {
-        pathRecalcMs -= 550;
-        bossPath = findPath((bossX / CELL) | 0, (bossY / CELL) | 0, (playerX / CELL) | 0, (playerY / CELL) | 0);
-        bossPathIdx = 0;
-      }
-      if (bossPath && bossPathIdx < bossPath.length) {
-        bossStepAccMs += dtMs;
-        while (bossStepAccMs >= bossStepDelayMs && bossPathIdx < bossPath.length) {
-          bossStepAccMs -= bossStepDelayMs;
-          const cell = bossPath[bossPathIdx++];
-          bossX = (cell % GRID_W) * CELL + CELL * 0.5;
-          bossY = ((cell / GRID_W) | 0) * CELL + CELL * 0.5;
-          if (checkBossCatchPlayer()) return;
+      if (bossPhase >= 1 && bossPhase <= 3 && bossStunMs <= 0) {
+        pathRecalcMs += dtMs;
+        if (pathRecalcMs >= 550) {
+          pathRecalcMs -= 550;
+          bossPath = findPath((bossX / CELL) | 0, (bossY / CELL) | 0, (playerX / CELL) | 0, (playerY / CELL) | 0);
+          bossPathIdx = 0;
+        }
+        if (bossPath && bossPathIdx < bossPath.length) {
+          bossStepAccMs += dtMs;
+          while (bossStepAccMs >= bossStepDelayMs && bossPathIdx < bossPath.length) {
+            bossStepAccMs -= bossStepDelayMs;
+            const cell = bossPath[bossPathIdx++];
+            bossX = (cell % GRID_W) * CELL + CELL * 0.5;
+            bossY = ((cell / GRID_W) | 0) * CELL + CELL * 0.5;
+            if (checkBossCatchPlayer()) return;
+          }
+        }
+        if ((bossBugSpawnMs -= dtMs) <= 0) {
+          bossBugSpawnMs = bossPhase === 3 ? 7500 : 11000;
+          if (mobs.length < 10) mobs.push({ x: bossX, y: bossY, hp: 40, alive: true, isClone: false, hitFlashMs: 0 });
+        }
+        if (bossPhase >= 2 && (bossAbilityMs -= dtMs) <= 0) {
+          bossAbilityMs = bossPhase === 3 ? 3000 : 4400;
+          performBossAbility();
         }
       }
-      if ((bossBugSpawnMs -= dtMs) <= 0) {
-        bossBugSpawnMs = bossPhase === 3 ? 7500 : 11000;
-        if (mobs.length < 10) mobs.push({ x: bossX, y: bossY, hp: 40, alive: true, isClone: false, hitFlashMs: 0 });
-      }
-      if (bossPhase >= 2 && (bossAbilityMs -= dtMs) <= 0) {
-        bossAbilityMs = bossPhase === 3 ? 3000 : 4400;
-        performBossAbility();
-      }
+      if (checkBossCatchPlayer()) return;
     }
-
-    if (checkBossCatchPlayer()) return;
 
     const distBoss = Math.hypot(playerX - bossX, playerY - bossY);
     dangerProximity = (bossPhase >= 1 && bossPhase <= 3 && bossStunMs <= 0) ? Math.max(0, Math.min(1, (800 - distBoss) / 700)) : 0;
@@ -1728,10 +1836,12 @@
   let playRect = {}, hcRect = {}, fbRect = {}, fnfRect = {}, skipRect = {}, replayRect = {}, mmRect = {};
   let qFnf1Rect = {}, qFnf2Rect = {}, qFnafRect = {}, qUtRect = {};
   let choiceARect = {}, choiceBRect = {}, storyNextRect = {};
-  const fwHeroRects = [{}, {}, {}, {}], fwSkillRects = [{}, {}, {}];
+  const fwHeroRects = [{}, {}, {}, {}], fwSkillRects = [{}, {}, {}], fwEnemyRects = [{}, {}, {}];
+  let fwParryRect = {}, fwOverdriveRect = {};
   let utBoxRect = {}, utBackRect = {}, utJumpRect = {};
   const utBtnRects = [{}, {}, {}, {}], utSubRects = [{}, {}, {}, {}];
-  let utSoulId = null, utJumpId = null, utLastX = 0, utLastY = 0;
+  let utSoulId = null, utJoyId = null, utJumpId = null, utLastX = 0, utLastY = 0;
+  let utJoyCx = 0, utJoyCy = 0, utJoyR = 0, utKnobX = 0, utKnobY = 0;
   const keypadRects = [];
   const KEYPAD_LABELS = ["1","2","3","4","5","6","7","8","9","C","0","OK","ВЗЛОМ","✕"];
   const FNF_COLS = ["#ff44cc", "#33eeff", "#44ff55", "#ff4444"];
@@ -1774,8 +1884,12 @@
     for (let i = 0; i < 4; i++) fwHeroRects[i] = { x: hx, y: hy0 + i * hGap, w: hw, h: hh };
     const sw2 = w * 0.28, sg2 = w * 0.02, sy2 = h * 0.83, sx0 = w * 0.5 - (3 * sw2 + 2 * sg2) * 0.5;
     for (let i = 0; i < 3; i++) fwSkillRects[i] = { x: sx0 + i * (sw2 + sg2), y: sy2, w: sw2, h: h * 0.135 };
-    const bw2 = Math.min(w * 0.62, unit * 0.72), bh2 = Math.min(h * 0.33, unit * 0.44);
-    utBoxRect = { x: w * 0.5 - bw2 * 0.5, y: h * 0.43, w: bw2, h: bh2 };
+    fwParryRect = { x: w * 0.39, y: h * 0.67, w: w * 0.29, h: h * 0.12 };
+    fwOverdriveRect = { x: w * 0.39, y: h * 0.54, w: w * 0.29, h: h * 0.11 };
+    const bw2 = Math.min(w * 0.56, unit * 0.68), bh2 = Math.min(h * 0.34, unit * 0.45);
+    utBoxRect = { x: w * 0.5 - bw2 * 0.5, y: h * 0.42, w: bw2, h: bh2 };
+    utJoyCx = w * 0.13; utJoyCy = h * 0.60; utJoyR = unit * 0.135;
+    if (utJoyId === null) { utKnobX = utJoyCx; utKnobY = utJoyCy; }
     const uw = w * 0.19, ug = w * 0.025, uy = h * 0.84, ux0 = w * 0.5 - (4 * uw + 3 * ug) * 0.5;
     for (let i = 0; i < 4; i++) utBtnRects[i] = { x: ux0 + i * (uw + ug), y: uy, w: uw, h: h * 0.12 };
     const subW = (bw2 - unit * 0.06) * 0.5, subH = unit * 0.095;
@@ -2263,22 +2377,38 @@
     if (bg) { ctx.save(); ctx.globalAlpha = 0.28; ctx.drawImage(bg, 0, 0, w, h); ctx.restore(); }
     ctx.fillStyle = "rgba(12,16,34,0.75)"; ctx.fillRect(0, 0, w, h * 0.115);
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    ctx.fillStyle = "#44ffee"; ctx.font = `bold ${Math.round(unit * 0.032)}px -apple-system, sans-serif`;
-    ctx.fillText(`FNAF WORLD • ВОЛНА ${fw.wave} / 3`, w * 0.22, h * 0.06);
-    ctx.fillStyle = "#ffee88"; ctx.font = `bold ${Math.round(unit * 0.025)}px -apple-system, sans-serif`;
-    ctx.fillText(fw.banner, w * 0.65, h * 0.06);
+    ctx.fillStyle = "#44ffee"; ctx.font = `bold ${Math.round(unit * 0.030)}px -apple-system, sans-serif`;
+    ctx.fillText(`FNAF WORLD • ВОЛНА ${fw.wave} / 3`, w * 0.18, h * 0.055);
+    ctx.fillStyle = "#ffee88"; ctx.font = `bold ${Math.round(unit * 0.023)}px -apple-system, sans-serif`;
+    ctx.fillText(fw.banner, w * 0.64, h * 0.055);
 
-    const eStep = (h * 0.56) / Math.max(2, fw.enemies.length);
+    const cStr = fw.combo > 1 ? `COMBO x${fw.combo} (+${Math.min(8, fw.combo - 1) * 15}%)` : "УЛЬТА ОТРЯДА";
+    ctx.fillStyle = fw.overdrive >= 100 ? "#ffee44" : "#bb88ff";
+    ctx.fillText(`${cStr} [${Math.round(fw.overdrive)}%]`, w * 0.52, h * 0.135);
+    ctx.fillStyle = "#1a1430"; ctx.fillRect(w * 0.38, h * 0.15, w * 0.28, unit * 0.018);
+    ctx.fillStyle = fw.overdrive >= 100 ? "#ffdd33" : "#aa55ff"; ctx.fillRect(w * 0.38, h * 0.15, w * 0.28 * Math.min(1, fw.overdrive / 100), unit * 0.018);
+
+    const eStep = (h * 0.54) / Math.max(2, fw.enemies.length);
+    for (let i = 0; i < 3; i++) fwEnemyRects[i] = null;
     for (let i = 0; i < fw.enemies.length; i++) {
       const en = fw.enemies[i]; if (en.hp <= 0) continue;
-      const cx = w * 0.22 + (i % 2) * (w * 0.08) + en.lx * unit * 0.10, cy = h * 0.28 + i * eStep;
-      const sz = unit * (fw.enemies.length === 1 ? 0.24 : 0.17);
+      const cx = w * 0.19 + (i % 2) * (w * 0.08) + en.lx * unit * 0.14, cy = h * 0.30 + i * eStep;
+      const sz = unit * (fw.enemies.length === 1 ? 0.23 : 0.17);
+      fwEnemyRects[i] = { x: cx - sz * 0.7, y: cy - sz * 0.7, w: sz * 1.4, h: sz * 1.4 };
+      if (en.tel > 0) {
+        ctx.strokeStyle = en.tel <= 1050 ? "#ff2244" : "#ffaa33"; ctx.lineWidth = Math.max(4, unit * 0.008);
+        ctx.beginPath(); ctx.arc(cx, cy, sz * 0.62, 0, Math.PI * 2); ctx.stroke();
+        ctx.fillStyle = "#ff4455"; ctx.font = `bold ${Math.round(unit * 0.022)}px -apple-system, sans-serif`;
+        ctx.fillText(en.tel <= 1050 ? "⚠ ПАРИРУЙ / ПРЕРВИ!" : "⚠ ГОТОВИТСЯ...", cx, cy - sz * 0.74);
+      }
+      if (fw.selectedEnemy === i) { ctx.strokeStyle = "#ffee44"; ctx.lineWidth = 3; ctx.strokeRect(cx - sz * 0.56, cy - sz * 0.56, sz * 1.12, sz * 1.12); }
       const im = loadedImgs[en.sp];
       if (im) ctx.drawImage(im, cx - sz * 0.5, cy - sz * 0.5, sz, sz);
       ctx.fillStyle = "#281018"; ctx.fillRect(cx - sz * 0.5, cy + sz * 0.52, sz, unit * 0.022);
-      ctx.fillStyle = "#ff3855"; ctx.fillRect(cx - sz * 0.5, cy + sz * 0.52, sz * (en.hp / en.maxHp), unit * 0.022);
-      ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.022)}px -apple-system, sans-serif`;
-      ctx.fillText(`${en.name} ${en.hp}`, cx, cy - sz * 0.54);
+      ctx.fillStyle = en.stun > 0 ? "#66bbff" : "#ff3855"; ctx.fillRect(cx - sz * 0.5, cy + sz * 0.52, sz * (en.hp / en.maxHp), unit * 0.022);
+      const tags = (en.armor > 0 ? `🛡${en.armor} ` : "") + (en.mark > 0 ? "★ " : "") + (en.burn > 0 ? "🔥 " : "") + (en.stun > 0 ? "[СТАН] " : "");
+      ctx.fillStyle = fw.selectedEnemy === i ? "#ffee55" : "#fff"; ctx.font = `bold ${Math.round(unit * 0.021)}px -apple-system, sans-serif`;
+      ctx.fillText(`${tags}${en.name} ${en.hp}`, cx, cy - sz * 0.56);
     }
 
     const ang = fw.elapsedMs * 0.0028, bl = loadedImgs["fw_byte_laser"], bh = loadedImgs["fw_byte_heal"];
@@ -2310,17 +2440,30 @@
       ctx.fillStyle = p.col; ctx.font = `bold ${Math.round(unit * 0.036)}px -apple-system, sans-serif`;
       ctx.fillText(p.txt, p.nx * w, p.ny * h);
     }
+    if (fw.result === 0) {
+      if (fw.overdrive >= 100) {
+        rRect(fwOverdriveRect, unit * 0.02); ctx.fillStyle = "#aa33ff"; ctx.fill(); ctx.strokeStyle = "#ffee55"; ctx.lineWidth = sw; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.026)}px -apple-system, sans-serif`;
+        ctx.fillText("⚡ МЕГА-УЛЬТА (100%)", fwOverdriveRect.x + fwOverdriveRect.w * 0.5, fwOverdriveRect.y + fwOverdriveRect.h * 0.5);
+      }
+      rRect(fwParryRect, unit * 0.02); ctx.fillStyle = fw.parryActive ? "#ee2244" : "rgba(34,51,68,0.45)"; ctx.fill();
+      ctx.strokeStyle = fw.parryActive ? "#ffee55" : "rgba(136,170,204,0.45)"; ctx.lineWidth = sw; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * (fw.parryActive ? 0.030 : 0.022))}px -apple-system, sans-serif`;
+      ctx.fillText(fw.parryActive ? "🛡 ПАРИРОВАТЬ!" : "🛡 ПАРИРОВАТЬ (ЖДИ !)", fwParryRect.x + fwParryRect.w * 0.5, fwParryRect.y + fwParryRect.h * 0.5);
+    }
     const act = fw.heroes[fw.selectedHero];
     if (act && act.hp > 0 && act.atb >= 1 && fw.result === 0) {
       for (let i = 0; i < 3; i++) {
         const sk = act.sk[i], r = fwSkillRects[i];
         rRect(r, unit * 0.02); ctx.fillStyle = sk.col; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = sw; ctx.stroke();
-        ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.028)}px -apple-system, sans-serif`;
-        ctx.fillText(sk.name, r.x + r.w * 0.5, r.y + r.h * 0.5);
+        ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.026)}px -apple-system, sans-serif`;
+        ctx.fillText(sk.name, r.x + r.w * 0.5, r.y + r.h * 0.36);
+        ctx.fillStyle = "#ffee88"; ctx.font = `bold ${Math.round(unit * 0.020)}px -apple-system, sans-serif`;
+        ctx.fillText(`[${sk.tag}]`, r.x + r.w * 0.5, r.y + r.h * 0.70);
       }
     } else {
-      ctx.fillStyle = "#aaccff"; ctx.font = `bold ${Math.round(unit * 0.03)}px -apple-system, sans-serif`;
-      ctx.fillText(fw.result === 1 ? "ПОБЕДА ВО FLIPSIDE!" : "Ждём ATB-шкалу...", w * 0.5, h * 0.90);
+      ctx.fillStyle = "#aaccff"; ctx.font = `bold ${Math.round(unit * 0.026)}px -apple-system, sans-serif`;
+      ctx.fillText(fw.result === 1 ? "ПОБЕДА ВО FLIPSIDE!" : "Ждём ATB... Тапай врага • Парируй красную атаку!", w * 0.5, h * 0.90);
     }
   }
 
@@ -2390,6 +2533,11 @@
         ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `bold ${Math.round(unit * 0.045)}px sans-serif`;
         ctx.fillText("♥", bCx + utState.sx * bw2, bCy + utState.sy * bh2);
       }
+      ctx.fillStyle = "rgba(255,255,255,0.22)"; ctx.beginPath(); ctx.arc(utJoyCx, utJoyCy, utJoyR, 0, Math.PI * 2); ctx.fill();
+      ctx.strokeStyle = utState.blue ? "#4cf" : "#f45"; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = utState.blue ? "#29f" : "#f24"; ctx.beginPath(); ctx.arc(utKnobX, utKnobY, utJoyR * 0.42, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#acf"; ctx.font = `bold ${Math.round(unit * 0.020)}px sans-serif`;
+      ctx.fillText("СТИК / ВОДИ ПО ПОЛЮ", utJoyCx, utJoyCy + utJoyR + unit * 0.03);
       if (utState.blue) {
         rRect(utJumpRect, 14); ctx.fillStyle = "#1844aa"; ctx.fill(); ctx.strokeStyle = "#6cf"; ctx.lineWidth = 3; ctx.stroke();
         ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = `bold ${Math.round(unit * 0.03)}px sans-serif`;
@@ -2434,6 +2582,9 @@
       return true;
     }
     if (screenState === SCREEN_FNAF_WORLD) {
+      if (fw.overdrive >= 100 && inR(x, y, fwOverdriveRect)) { fwUseOverdrive(); return true; }
+      if (inR(x, y, fwParryRect)) { fwTryParry(); return true; }
+      for (let i = 0; i < 3; i++) if (fwEnemyRects[i] && inR(x, y, fwEnemyRects[i]) && fw.enemies[i] && fw.enemies[i].hp > 0) { fw.selectedEnemy = i; return true; }
       for (let i = 0; i < 4; i++) if (inR(x, y, fwHeroRects[i]) && fw.heroes[i].hp > 0) { fw.selectedHero = i; return true; }
       for (let i = 0; i < 3; i++) if (inR(x, y, fwSkillRects[i])) { fwUseSkill(i); return true; }
       return true;
@@ -2480,7 +2631,13 @@
       }
       if (screenState === SCREEN_UNDERTALE && utState.phase === 5) {
         if (utState.blue && inR(x, y, utJumpRect)) { utJumpId = t.identifier; utState.jmp = true; }
-        else { utSoulId = t.identifier; utLastX = x; utLastY = y; }
+        else if (utJoyId === null && (Math.hypot(x - utJoyCx, y - utJoyCy) <= utJoyR * 1.75 || x < utBoxRect.x)) {
+          utJoyId = t.identifier;
+          const dx = x - utJoyCx, dy = y - utJoyCy, d = Math.hypot(dx, dy);
+          const sc = d > utJoyR ? (utJoyR / d) : 1;
+          utKnobX = utJoyCx + dx * sc; utKnobY = utJoyCy + dy * sc;
+          utState.ix = (dx * sc) / Math.max(1, utJoyR); utState.iy = (dy * sc) / Math.max(1, utJoyR);
+        } else if (utSoulId === null) { utSoulId = t.identifier; utLastX = x; utLastY = y; }
         continue;
       }
       if (handleModalTap(x, y) || screenState !== SCREEN_PLAYING) continue;
@@ -2497,13 +2654,21 @@
   uiCanvas.addEventListener("touchmove", (e) => {
     e.preventDefault();
     if (screenState === SCREEN_UNDERTALE && utState.phase === 5) {
-      const u = Math.min(uiCanvas.width, uiCanvas.height);
+      const bw2 = Math.max(1, utBoxRect.w * 0.5), bh2 = Math.max(1, utBoxRect.h * 0.5);
       for (const t of e.changedTouches) {
-        if (t.identifier === utSoulId) {
-          utState.ix = Math.max(-1, Math.min(1, (t.clientX - utLastX) / (u * 0.08)));
-          utState.iy = Math.max(-1, Math.min(1, (t.clientY - utLastY) / (u * 0.08)));
-          utLastX = t.clientX; utLastY = t.clientY;
+        if (t.identifier === utJoyId) {
+          const dx = t.clientX - utJoyCx, dy = t.clientY - utJoyCy, d = Math.hypot(dx, dy), sc = d > utJoyR ? (utJoyR / d) : 1;
+          utKnobX = utJoyCx + dx * sc; utKnobY = utJoyCy + dy * sc;
+          utState.ix = Math.abs(dx * sc / utJoyR) < 0.08 ? 0 : (dx * sc / utJoyR);
+          utState.iy = Math.abs(dy * sc / utJoyR) < 0.08 ? 0 : (dy * sc / utJoyR);
           utState.jmp = (utJumpId !== null) || (utState.blue && utState.iy < -0.35);
+        } else if (t.identifier === utSoulId) {
+          const ndx = (t.clientX - utLastX) / bw2, ndy = (t.clientY - utLastY) / bh2;
+          utLastX = t.clientX; utLastY = t.clientY;
+          utState.sx = Math.max(-0.90, Math.min(0.90, utState.sx + ndx));
+          if (!utState.blue) utState.sy = Math.max(-0.88, Math.min(0.88, utState.sy + ndy));
+          else if (ndy < -0.14) utState.jmp = true;
+          if (Math.hypot(ndx, ndy) > 0.006) utState.dragMoved = true;
         }
       }
       return;
@@ -2519,7 +2684,8 @@
     e.preventDefault();
     for (const t of e.changedTouches) {
       if (t.identifier === utJumpId) { utJumpId = null; utState.jmp = false; }
-      if (t.identifier === utSoulId) { utSoulId = null; utState.ix = 0; utState.iy = 0; utState.jmp = utJumpId !== null; }
+      if (t.identifier === utJoyId) { utJoyId = null; utKnobX = utJoyCx; utKnobY = utJoyCy; utState.ix = 0; utState.iy = 0; utState.jmp = utJumpId !== null; }
+      if (t.identifier === utSoulId) { utSoulId = null; }
       if (fnfTouchLanes.has(t.identifier)) {
         const lane = fnfTouchLanes.get(t.identifier);
         fnfTouchLanes.delete(t.identifier);
