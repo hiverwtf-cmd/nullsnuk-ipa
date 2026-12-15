@@ -127,10 +127,10 @@
   musicEl.loop = true;
   musicEl.src = musicEl.canPlayType("audio/mp4") ? "assets/audio/null_snuk.m4a" : "assets/audio/null_snuk.ogg";
 
-  const fnfInstEl = new Audio("assets/audio/fnf_inst.wav");
-  fnfInstEl.preload = "auto";
-  fnfInstEl.loop = false;
-  let playingFnfAudio = false;
+  const trackEl = new Audio();
+  trackEl.preload = "auto";
+  trackEl.loop = false;
+  let activeTrackPath = "";
 
   let audioCtx = null;
   const sfxBuffers = {};
@@ -138,6 +138,7 @@
     "sfx_predme", "sfx_shotgun", "sfx_rifle", "sfx_bfg",
     "sfx_hit", "sfx_door", "sfx_pickup", "sfx_hurt",
     "sfx_glitch", "sfx_jumpscare", "sfx_victory",
+    "sfx_ut_blip", "sfx_ut_slash", "sfx_ut_blaster", "sfx_fnaf_heal", "sfx_fnaf_skill",
     "bf_note_0", "bf_note_1", "bf_note_2", "bf_note_3",
     "bf_note_4", "bf_note_5", "bf_note_6", "bf_note_7",
     "sfx_bf_miss", "sfx_bf_hey", "sfx_bf_go", "sfx_fnf_tick"
@@ -168,17 +169,35 @@
     if (!audioUnlocked) {
       audioUnlocked = true;
       musicEl.play().then(() => { musicEl.pause(); musicEl.currentTime = 0; }).catch(() => {});
-      fnfInstEl.play().then(() => { fnfInstEl.pause(); fnfInstEl.currentTime = 0; }).catch(() => {});
     }
   }
 
-  function playMusic() { playingFnfAudio = false; try { fnfInstEl.pause(); musicEl.currentTime = 0; musicEl.play().catch(() => {}); } catch (_) {} }
-  function playFnfMusic() { playingFnfAudio = true; try { musicEl.pause(); fnfInstEl.currentTime = 0; fnfInstEl.play().catch(() => {}); } catch (_) {} }
-  function getFnfPosMs() { return (playingFnfAudio && !fnfInstEl.paused) ? fnfInstEl.currentTime * 1000 : -1; }
+  function playMusic() { playMusicTrack("audio/null_snuk.ogg", true); }
+  function playMusicTrack(relPath, looping) {
+    try {
+      if (relPath === "audio/null_snuk.ogg") {
+        trackEl.pause();
+        activeTrackPath = relPath;
+        musicEl.loop = !!looping;
+        musicEl.currentTime = 0;
+        musicEl.play().catch(() => {});
+      } else {
+        musicEl.pause();
+        activeTrackPath = relPath;
+        trackEl.loop = !!looping;
+        trackEl.src = `assets/${relPath}`;
+        trackEl.currentTime = 0;
+        trackEl.play().catch(() => {});
+      }
+    } catch (_) {}
+  }
+  function getFnfPosMs() {
+    return (activeTrackPath && activeTrackPath !== "audio/null_snuk.ogg" && !trackEl.paused) ? trackEl.currentTime * 1000 : -1;
+  }
   function stopMusic() {
-    playingFnfAudio = false;
+    activeTrackPath = "";
     try { musicEl.pause(); musicEl.currentTime = 0; } catch (_) {}
-    try { fnfInstEl.pause(); fnfInstEl.currentTime = 0; } catch (_) {}
+    try { trackEl.pause(); trackEl.currentTime = 0; } catch (_) {}
   }
   function playSfx(name) {
     if (!audioCtx || !sfxBuffers[name]) return;
@@ -194,17 +213,18 @@
   const FRAME_W = 7168, FRAME_H = 5120;
   const MAX_BOSS_HP = 300, MAX_PLAYER_HP = 100;
   const SCREEN_MENU = 0, SCREEN_CUTSCENE = 1, SCREEN_PLAYING = 2;
-  const SCREEN_KEYPAD = 3, SCREEN_JUMPSCARE = 4, SCREEN_GAMEOVER = 5, SCREEN_VICTORY = 6, SCREEN_FNF = 7;
+  const SCREEN_KEYPAD = 3, SCREEN_JUMPSCARE = 4, SCREEN_GAMEOVER = 5, SCREEN_VICTORY = 6;
+  const SCREEN_FNF = 7, SCREEN_FNAF_WORLD = 8, SCREEN_UNDERTALE = 9, SCREEN_STORY = 10;
   const WEP_PREDME = 0, WEP_SHOTGUN = 1, WEP_RIFLE = 2, WEP_BFG = 3;
   const WEP_NAMES = ["ПРЕДМЕ", "ДРОБОВИК ВАРЕНЬЯ", "ИМПУЛЬСНИК ШЕРА", "АНТИ-NULL БФГ"];
 
   const NOTE_TEXTS = [
-    "ЗАПИСКА 1/6: Дядя Шнюк открыл Школу Поэзии прямо под домом Лунтика. Все обожают его стихи и тёплый чай!",
-    "ЗАПИСКА 2/6: В кабинете Математики на доске кто-то написал 2+2=NULL. Мел плавится сам по себе...",
-    "ЗАПИСКА 3/6: Шнюк пытался запереться в Библиотеке, но белая трещина стёрла его лицо. Нужно 3 Якоря Памяти!",
-    "ЗАПИСКА 4/6: Приказ Генерала Шера: код от Секретного Бункера (где лежит БФГ) — 4242. В крайнем случае жми ВЗЛОМ!",
-    "ЗАПИСКА 5/6: Глитч-паучки боятся залпа Малинового Дробовика и Импульсника. Огонь на поражение!",
-    "ЗАПИСКА 6/6 (СЕКРЕТ): Scary Uncle 3D передает привет! Используй БФГ против Фейк-Клонов и Сфер Пустоты!"
+    "ЗАПИСКА 1/6: Под Ивой раньше пели песни и пекли пироги, пока трещина [ERR_NULL] не расколола миры!",
+    "ЗАПИСКА 2/6: На доске 2+2=NULL — это портал в FNaF World Flipside!",
+    "ЗАПИСКА 3/6: Бойфренд услышал бит из школы и прыгнул в портал со своим микрофоном!",
+    "ЗАПИСКА 4/6: Код от Бункера Генерала Шера — 4242 (или жми ВЗЛОМ из Scary Uncle 3D!).",
+    "ЗАПИСКА 5/6: В подвале синяя гравитация Undertale: Синие кости не бьют, если стоять на месте!",
+    "ЗАПИСКА 6/6: Секрет истинной концовки — пощади Дядю Шнюка (ACT -> MERCY) в битве ДУШИ!"
   ];
 
   // ===================== WORLD STATE =====================
@@ -215,15 +235,19 @@
   const FINALE_DURATIONS_MS = [3600, 3800, 4000, 4000, 4200];
 
   let screenState = SCREEN_MENU;
-  let hardcoreCrash = true, fullbright = false;
+  let hardcoreCrash = false, fullbright = false;
+  let quickPlayMode = false, campaignChapter = 1, pacifistRoute = false;
+  let storySeqId = 0, storyIndex = 0, storyReveal = 0, storyReplyOverride = null, currentStory = [];
   let cutsceneId = 0, cutsceneIndex = 0, cutsceneTotalSteps = 1;
   let cutsceneStepTimeMs = 0, cutsceneStepDurationMs = 3800;
   let dialogueReveal = 0, currentCutscene = [];
   let fxSpawnAccumMs = 0, cutCamX = 3200, cutCamY = 150, cutCamZ = 980, cutCamYaw = 0;
   let bossYOffset = 0, bossScale = 1;
   let fnfTriggerChance = 0.10;
-  const fnfChartTemplate = [], fnfNotes = [];
-  let fnfSongTimeMs = 0, fnfSongDurationMs = 40000, fnfHealth = 0.5, fnfScore = 0, fnfCombo = 0, fnfHits = 0, fnfMisses = 0;
+  const fnfChart1 = [], fnfChart2 = [], fnfNotes = [];
+  let fnfSongIndex = 0, fnfReturnMode = 0, fnfBpm = 150, fnfTrackLabel = "NULL RAP BATTLE • 150 BPM";
+  let fnfSongTimeMs = 0, fnfSongDurationMs = 40000, fnfSong1Dur = 40000, fnfSong2Dur = 36500;
+  let fnfHealth = 0.5, fnfScore = 0, fnfCombo = 0, fnfHits = 0, fnfMisses = 0;
   let fnfJudgeText = "", fnfJudgeColor = "#fff", fnfJudgeTimerMs = 0, fnfBeatPulse = 0, fnfLastBeatIdx = -1;
   let fnfFocusTarget = 2, fnfBfPose = 0, fnfBfPoseTimerMs = 0, fnfSnukPose = 0, fnfSnukPoseTimerMs = 0;
   const fnfLaneHeld = [false, false, false, false], fnfLaneSplashMs = [0, 0, 0, 0];
@@ -293,8 +317,358 @@
     fnfScore = 0; fnfCombo = 0; fnfHits = 0; fnfMisses = 0; fnfJudgeText = "";
     for (let i = 0; i < 4; i++) { fnfLaneHeld[i] = false; fnfLaneSplashMs[i] = 0; }
     bossYOffset = 0; bossScale = 1; fxSpawnAccumMs = 0;
+    quickPlayMode = false; campaignChapter = 1; pacifistRoute = false; storyReplyOverride = null;
     for (const sp of bugSpawns) mobs.push({ x: sp[0], y: sp[1], hp: 40, alive: true, isClone: false, hitFlashMs: 0 });
     stopMusic();
+  }
+
+  // ===================== STORY VN + FNAF WORLD + UNDERTALE ENGINES =====================
+  function startStorySequence(seqId) {
+    storySeqId = seqId; storyIndex = 0; storyReveal = 0; storyReplyOverride = null;
+    dangerProximity = 0; cameraShake = 0; inputFiring = false; currentStory = [];
+    stopMusic();
+    if (seqId === 0) {
+      currentStory.push(
+        { ch: "ГЛАВА 1 • ШКОЛА ПОД ИВОЙ", sp: "ДЯДЯ ШНЮК", port: "shnuk_happy", photo: "photo_willow", text: "Когда-то под корнями старой Ивы у пруда стояла самая уютная школа Лунтика. Стихи, тёплый чай и пироги..." },
+        { ch: "ГЛАВА 1 • ТРЕЩИНА [NULL]", sp: "ЛУНТИК", port: "luntik", photo: "photo_chalkboard", text: "Но вчера на классной доске проступила формула 2+2=NULL! Шнюк потерял лицо и закрыл все коридоры!" },
+        { ch: "ГЛАВА 1 • ПРОРЫВ В МУЛЬТИВСЕЛЕННУЮ", sp: "ЛУНТИК", port: "luntik", photo: "photo_hallway", text: "Трещина разорвала реальность на FNaF World, сцену FNF и подвал Undertale! Как начнём рейд?",
+          cA: "Рвануть за 1-м Якорем! (+щит)", cB: "Пирог Бабы Капы (+25 HP)",
+          rA: "Отлично! Несемся к первому Якорю Памяти по золотому компасу!", rB: "Баба Капа благословила тебя! Вперёд к первому Якорю!" }
+      );
+    } else if (seqId === 1) {
+      campaignChapter = 2;
+      currentStory.push({ ch: "ГЛАВА 2 • МИР FNAF WORLD", sp: "ГЕНЕРАЛ ШЕР", port: "sher", photo: "photo_pie", text: "Первый Якорь сработал! Но глитч затянул нас во Flipside — мультяшный RPG-мир!" });
+    } else if (seqId === 2) {
+      campaignChapter = 3;
+      currentStory.push({ ch: "ГЛАВА 3 • ВОЗВРАЩЕНИЕ В ШКОЛУ", sp: "БАБА КАПА", port: "baba_kapa", photo: "photo_hallway", text: "Мы прошли Flipside! ИМПУЛЬСНИК ШЕРА твой! Забери 2-й Якорь (код от бункера 4242)!" });
+    } else if (seqId === 3) {
+      currentStory.push({ ch: "ГЛАВА 3 • ВТОРЖЕНИЕ БОЙФРЕНДА", sp: "БОЙФРЕНД", port: "bf_idle", photo: "photo_stage", text: "BEEP BOOP!! Я услышал глитч-бит из Школы под Ивой! Пора перепеть NULL SNUK!" });
+    } else if (seqId === 4) {
+      campaignChapter = 4;
+      currentStory.push({ ch: "ГЛАВА 4 • ПОСЛЕДНИЙ ЯКОРЬ", sp: "КУЗЯ", port: "kuzya", photo: "photo_chalkboard", text: "Нереальный флоу!! Вы открыли БФГ «АНТИ-NULL»! Остался 3-й Якорь в подвале!" });
+    } else if (seqId === 5) {
+      currentStory.push({ ch: "ГЛАВА 4 • ПОДЗЕМЕЛЬЕ UNDERTALE", sp: "NULL SNUK", port: "ut_snuk", photo: "photo_basement",
+        text: "Ты провалился под корни старой Ивы... Твоя ДУША светится! Ты на пороге [MEGALO-NULL].",
+        cA: "Пощадить (Пацифист)", cB: "Пробить силой (Боец)",
+        rA: "Жми ACT -> потом Жёлтую Пощаду MERCY!", rB: "Время показать Шнюку силу! Жми FIGHT по центру!" });
+    } else {
+      campaignChapter = 5;
+      currentStory.push({ ch: "ГЛАВА 5 • БИС MEGALO-SNUK", sp: "БОЙФРЕНД", port: "bf_idle", photo: "photo_stage",
+        text: pacifistRoute ? "Ты достучался до души Шнюка! Финальный бис 168 BPM, чтобы стереть трещину навсегда!"
+                            : "NULL SNUK на последнем издыхании! Финальный сверхбыстрый баттл 168 BPM!" });
+    }
+    screenState = SCREEN_STORY;
+    playSfx("sfx_pickup");
+  }
+
+  function storyChoose(opt) {
+    const st = currentStory[storyIndex];
+    if (!st || !st.cA || storyReplyOverride) { storyAdvance(); return; }
+    storyReplyOverride = opt === 0 ? st.rA : st.rB;
+    storyReveal = storyReplyOverride.length;
+    if (storySeqId === 0 && opt === 1) playerHp = MAX_PLAYER_HP + 25;
+    if (storySeqId === 5 && opt === 0) utState.spareGauge = Math.max(utState.spareGauge, 25);
+    playSfx("sfx_pickup");
+  }
+
+  function storyAdvance() {
+    if (screenState !== SCREEN_STORY) return;
+    const st = currentStory[storyIndex];
+    const shown = storyReplyOverride || (st ? st.text : "");
+    if (storyReveal < shown.length - 1) { storyReveal = shown.length; return; }
+    if (st && st.cA && !storyReplyOverride) return;
+    storyReplyOverride = null; storyIndex++; storyReveal = 0;
+    if (storyIndex >= currentStory.length) {
+      if (storySeqId === 0) { screenState = SCREEN_PLAYING; questText = "ГЛАВА 1: Собери 1-й Якорь по компасу!"; bossPhase = 1; bossCorrupted = true; playMusic(); }
+      else if (storySeqId === 1) enterFnafWorld();
+      else if (storySeqId === 2) { screenState = SCREEN_PLAYING; weaponUnlocked[WEP_RIFLE] = true; currentWeapon = WEP_RIFLE; playerHp = MAX_PLAYER_HP; questText = "ГЛАВА 3: Найди 2-й Якорь! (Код 4242)"; playMusic(); }
+      else if (storySeqId === 3) startFnfBattle(0, 1);
+      else if (storySeqId === 4) { screenState = SCREEN_PLAYING; weaponUnlocked[WEP_BFG] = true; currentWeapon = WEP_BFG; playerHp = MAX_PLAYER_HP; questText = "ГЛАВА 4: 3-й Якорь в Подвале!"; playMusic(); }
+      else if (storySeqId === 5) enterUndertale();
+      else startFnfBattle(1, 2);
+    } else playSfx("sfx_ut_blip");
+  }
+
+  // ---- FNaF World Engine ----
+  const fw = {
+    wave: 1, selectedHero: 0, giftBoxes: 1, shieldMs: 0, atkBuffMs: 0,
+    banner: "ВОЛНА 1! Выбери героя и атакуй!", elapsedMs: 0, result: 0, resultMs: 0,
+    heroes: [], enemies: [], popups: [], visuals: []
+  };
+  function enterFnafWorld() {
+    dangerProximity = 0; cameraShake = 0; inputFiring = false;
+    fw.wave = 1; fw.selectedHero = 0; fw.giftBoxes = 1; fw.shieldMs = 0; fw.atkBuffMs = 0;
+    fw.elapsedMs = 0; fw.result = 0; fw.resultMs = 0; fw.popups = []; fw.visuals = [];
+    fw.banner = "ВОЛНА 1! Жми цветные приёмы!";
+    fw.heroes = [
+      { name: "ЛУНТИК", sp: "luntik", hp: 160, maxHp: 160, atb: 1, spd: 0.34, lx: 0, fl: 0, sk: [
+        { name: "Лунный Хилач", col: "#ff66b2", kind: 0, pwr: 48 }, { name: "Подарки (Auto)", col: "#ff66b2", kind: 1, pwr: 1 }, { name: "Звёздная Песня", col: "#44ee77", kind: 2, pwr: 52 } ] },
+      { name: "БОЙФРЕНД", sp: "bf_idle", hp: 145, maxHp: 145, atb: 0.72, spd: 0.39, lx: 0, fl: 0, sk: [
+        { name: "Пицца-Вил 2", col: "#ff3b4d", kind: 2, pwr: 66 }, { name: "Бросок Мик.", col: "#ff3b4d", kind: 3, pwr: 115 }, { name: "Бибоп Буст!", col: "#ff9933", kind: 4, pwr: 1 } ] },
+      { name: "БАБА КАПА", sp: "baba_kapa", hp: 175, maxHp: 175, atb: 0.52, spd: 0.31, lx: 0, fl: 0, sk: [
+        { name: "Малин. Пирог+", col: "#ff66b2", kind: 5, pwr: 70 }, { name: "Неон-Щит", col: "#33d6ff", kind: 6, pwr: 7000 }, { name: "Гор. Чайник", col: "#ff3b4d", kind: 3, pwr: 90 } ] },
+      { name: "ГЕНЕРАЛ ШЕР", sp: "sher", hp: 195, maxHp: 195, atb: 0.36, spd: 0.29, lx: 0, fl: 0, sk: [
+        { name: "Анскрю 2 (Шанс!)", col: "#ff9933", kind: 7, pwr: 999 }, { name: "Кэннон-Залп", col: "#ff3b4d", kind: 2, pwr: 78 }, { name: "Приказ: Вперёд!", col: "#33d6ff", kind: 4, pwr: 1 } ] }
+    ];
+    spawnFnafWave(1);
+    screenState = SCREEN_FNAF_WORLD;
+    playMusicTrack("audio/fnafw_battle.wav", true);
+  }
+  function spawnFnafWave(w) {
+    fw.wave = w; fw.enemies = [];
+    if (w === 1) {
+      fw.enemies.push({ name: "Глитч-Паук", sp: "fw_spider", hp: 145, maxHp: 145, dmg: 20, t: 2400, p: 3000, lx: 0, fl: 0 });
+      fw.enemies.push({ name: "Баг-Светлячок", sp: "fw_spider", hp: 130, maxHp: 130, dmg: 18, t: 3100, p: 3200, lx: 0, fl: 0 });
+      fw.banner = "ВОЛНА 1/3: ВТОРЖЕНИЕ ГЛИТЧ-ПАУКОВ!";
+    } else if (w === 2) {
+      fw.enemies.push({ name: "Фантом Шнюк", sp: "fw_phantom", hp: 220, maxHp: 220, dmg: 26, t: 2000, p: 2900, lx: 0, fl: 0 });
+      fw.enemies.push({ name: "Тень Подвала", sp: "fw_spider", hp: 175, maxHp: 175, dmg: 22, t: 2600, p: 3100, lx: 0, fl: 0 });
+      fw.banner = "ВОЛНА 2/3: ФАНТОМНЫЙ ДУЭТ!";
+    } else {
+      fw.enemies.push({ name: "FLIPSIDE NULL SNUK", sp: "roma", hp: 390, maxHp: 390, dmg: 32, t: 1800, p: 2500, lx: 0, fl: 0 });
+      fw.banner = "ВОЛНА 3/3: БОСС FLIPSIDE!";
+    }
+  }
+  function fwUseSkill(idx) {
+    const hr = fw.heroes[fw.selectedHero];
+    if (!hr || hr.hp <= 0 || hr.atb < 1 || fw.result !== 0) return;
+    const sk = hr.sk[idx]; if (!sk) return;
+    hr.atb = 0; hr.lx = -1;
+    const atkMult = fw.atkBuffMs > 0 ? 1.45 : 1.0;
+    if (sk.kind === 0 || sk.kind === 5) {
+      for (const h of fw.heroes) {
+        if (sk.kind === 5 && h.hp <= 0) h.hp = 60;
+        if (h.hp > 0) h.hp = Math.min(h.maxHp, h.hp + sk.pwr);
+      }
+      fw.popups.push({ txt: `+${sk.pwr} HP!`, col: "#44ff88", nx: 0.72, ny: 0.45, vy: -0.1, life: 1100 });
+      playSfx("sfx_fnaf_heal");
+    } else if (sk.kind === 1) {
+      fw.giftBoxes = Math.min(2, fw.giftBoxes + 1); playSfx("sfx_fnaf_heal");
+      fw.popups.push({ txt: "GIFT BOXES!", col: "#ff66cc", nx: 0.65, ny: 0.40, vy: -0.1, life: 1100 });
+    } else if (sk.kind === 6) {
+      fw.shieldMs = sk.pwr; playSfx("sfx_fnaf_heal");
+      fw.popups.push({ txt: "NEON SHIELD!", col: "#44ddff", nx: 0.65, ny: 0.40, vy: -0.1, life: 1100 });
+    } else if (sk.kind === 4) {
+      fw.atkBuffMs = 8000;
+      for (const h of fw.heroes) if (h.hp > 0) h.atb = Math.min(1, h.atb + 0.35);
+      playSfx("sfx_fnaf_skill");
+    } else if (sk.kind === 2) {
+      const dmg = Math.round(sk.pwr * atkMult);
+      for (const en of fw.enemies) {
+        if (en.hp <= 0) continue;
+        en.hp = Math.max(0, en.hp - dmg); en.fl = 240;
+        fw.visuals.push({ x0: 0.7, y0: 0.45, x1: 0.25, y1: 0.45, pr: 0, col: sk.col });
+        fw.popups.push({ txt: `-${dmg}`, col: sk.col, nx: 0.25, ny: 0.36, vy: -0.12, life: 950 });
+      }
+      playSfx("sfx_fnaf_skill");
+    } else {
+      let tgt = fw.enemies.find((e) => e.hp > 0);
+      if (tgt) {
+        let dmg = sk.kind === 7 ? (Math.random() < 0.32 ? tgt.hp : Math.round(95 * atkMult)) : Math.round(sk.pwr * atkMult);
+        tgt.hp = Math.max(0, tgt.hp - dmg); tgt.fl = 280;
+        fw.visuals.push({ x0: 0.7, y0: 0.45, x1: 0.25, y1: 0.45, pr: 0, col: sk.col });
+        fw.popups.push({ txt: dmg >= 200 ? "UNSCRW!!" : `-${dmg}`, col: "#ffdd44", nx: 0.26, ny: 0.38, vy: -0.12, life: 1100 });
+        playSfx("sfx_fnaf_skill");
+      }
+    }
+    for (let i = 0; i < 4; i++) if (fw.heroes[i].hp > 0 && fw.heroes[i].atb >= 1) { fw.selectedHero = i; break; }
+  }
+  function updateFnafWorld(dtMs) {
+    fw.elapsedMs += dtMs;
+    if (fw.shieldMs > 0) fw.shieldMs = Math.max(0, fw.shieldMs - dtMs);
+    if (fw.atkBuffMs > 0) fw.atkBuffMs = Math.max(0, fw.atkBuffMs - dtMs);
+    for (const p of fw.popups) { p.ny += p.vy * dtMs * 0.001; p.life -= dtMs; }
+    fw.popups = fw.popups.filter((p) => p.life > 0);
+    for (const v of fw.visuals) v.pr += dtMs * 0.0038;
+    fw.visuals = fw.visuals.filter((v) => v.pr < 1);
+    if (fw.result !== 0) {
+      fw.resultMs -= dtMs;
+      if (fw.resultMs <= 0) {
+        if (fw.result === 1) { if (quickPlayMode) { stopMusic(); screenState = SCREEN_VICTORY; } else startStorySequence(2); }
+        else { stopMusic(); screenState = SCREEN_GAMEOVER; }
+      }
+      return;
+    }
+    let aliveH = 0;
+    for (let i = 0; i < 4; i++) {
+      const h = fw.heroes[i];
+      if (h.lx !== 0) h.lx *= 0.85;
+      if (h.fl > 0) h.fl = Math.max(0, h.fl - dtMs);
+      if (h.hp > 0) { aliveH++; h.atb = Math.min(1, h.atb + h.spd * dtMs * 0.001); }
+    }
+    if (aliveH === 0) { fw.result = 2; fw.resultMs = 1500; return; }
+    if (fw.heroes[fw.selectedHero].hp <= 0 || fw.heroes[fw.selectedHero].atb < 1) {
+      for (let i = 0; i < 4; i++) if (fw.heroes[i].hp > 0 && fw.heroes[i].atb >= 1) { fw.selectedHero = i; break; }
+    }
+    let aliveE = 0;
+    for (const en of fw.enemies) {
+      if (en.fl > 0) en.fl = Math.max(0, en.fl - dtMs);
+      if (en.lx !== 0) en.lx *= 0.85;
+      if (en.hp <= 0) continue;
+      aliveE++; en.t -= dtMs;
+      if (en.t <= 0) {
+        en.t = en.p; en.lx = 1;
+        const targets = fw.heroes.filter((h) => h.hp > 0);
+        if (targets.length > 0) {
+          const tgt = targets[(Math.random() * targets.length) | 0];
+          const dmg = Math.max(4, Math.round(en.dmg * (fw.shieldMs > 0 ? 0.45 : 1)));
+          tgt.hp = Math.max(0, tgt.hp - dmg);
+          if (tgt.hp === 0 && fw.giftBoxes > 0) { fw.giftBoxes--; tgt.hp = 65; }
+          playSfx("sfx_hurt");
+          fw.popups.push({ txt: `-${dmg}`, col: "#ff4455", nx: 0.74, ny: 0.46, vy: -0.1, life: 900 });
+        }
+      }
+    }
+    if (aliveE === 0) {
+      if (fw.wave < 3) { spawnFnafWave(fw.wave + 1); playSfx("sfx_pickup"); }
+      else { fw.result = 1; fw.resultMs = 1700; fw.banner = "FLIPSIDE СПАСЁН!!"; stopMusic(); playSfx("sfx_victory"); }
+    }
+  }
+
+  // ---- Undertale Engine ----
+  const UT_ACTS = ["Проверить", "Спеть стих", "Напомнить Иву", "Обнять Шнюка"];
+  const utState = {
+    phase: 0, bossHp: 600, bossMaxHp: 600, spareGauge: 0, playerHp: 92, playerMaxHp: 92, turn: 0,
+    sx: 0, sy: 0.2, svx: 0, svy: 0, blue: false, grounded: false, ix: 0, iy: 0, jmp: false, ifr: 0,
+    fightPos: -1, fightDir: 1, hurtMs: 0, flavor: "* NULL SNUK перекрыл выход из подвала.", speech: "", spRev: 0,
+    waveMs: 0, spT: 0, waveP: 0, bullets: [], blasters: [], items: ["Пирог Капы (+60)", "Малин. чай (+40)", "Ирис. пирог (FULL)"],
+    itemHeals: [60, 40, 99], itemUsed: [false, false, false], result: 0, resultMs: 0
+  };
+  function enterUndertale() {
+    dangerProximity = 0; cameraShake = 0; inputFiring = false;
+    Object.assign(utState, {
+      phase: 0, bossHp: 600, bossMaxHp: 600, spareGauge: 0, playerHp: 92, playerMaxHp: 92, turn: 0,
+      sx: 0, sy: 0.2, svx: 0, svy: 0, blue: false, grounded: false, ix: 0, iy: 0, jmp: false, ifr: 0,
+      fightPos: -1, fightDir: 1, hurtMs: 0, flavor: "* NULL SNUK стоит перед тобой. Пощада ACT -> MERCY!", speech: "", spRev: 0,
+      bullets: [], blasters: [], itemUsed: [false, false, false], result: 0, resultMs: 0
+    });
+    screenState = SCREEN_UNDERTALE;
+    playMusicTrack("audio/ut_battle.wav", true);
+  }
+  function utMainOption(idx) {
+    if (utState.phase !== 0 || utState.result !== 0) return;
+    playSfx("sfx_ut_blip");
+    if (idx === 0) { utState.phase = 1; utState.fightPos = -0.95; utState.fightDir = 1; }
+    else if (idx === 1) utState.phase = 2;
+    else if (idx === 2) utState.phase = 3;
+    else {
+      if (utState.spareGauge >= 100) { utState.result = 2; utState.resultMs = 1800; utState.flavor = "* ТЫ ПОЩАДИЛ ДЯДЮ ШНЮКА!! Истинная Пацифист-концовка!"; playSfx("sfx_victory"); }
+      else { utState.flavor = `* Пока рано (${utState.spareGauge}%/100%). Жми ACT!`; utStartDialogue("НЕ ТРОГАЙ МОЮ ТИШИНУ!"); }
+    }
+  }
+  function utSubOption(idx) {
+    playSfx("sfx_ut_blip");
+    if (utState.phase === 2) {
+      if (idx === 0) { utState.spareGauge = Math.min(100, utState.spareGauge + 25); utStartDialogue("Запомнил... я ведь правда писал стихи под Ивой..."); }
+      else if (idx === 1) { utState.spareGauge = Math.min(100, utState.spareGauge + 35); utStartDialogue("Х-хватит читать... мне нравится этот ритм..."); }
+      else if (idx === 2) { utState.spareGauge = Math.min(100, utState.spareGauge + 40); utStartDialogue("Чай? Пироги? ..Почему мои глаза светятся голубым?!"); }
+      else { utState.spareGauge = Math.min(100, utState.spareGauge + 45); utStartDialogue(utState.spareGauge >= 100 ? "* ТЫ ДОСТУЧАЛСЯ! Жёлтая кнопка [MERCY]!" : "Т-тёплые объятия разрушают код..."); }
+    } else if (utState.phase === 3) {
+      if (utState.itemUsed[idx]) return;
+      utState.itemUsed[idx] = true;
+      utState.playerHp = Math.min(utState.playerMaxHp, utState.playerHp + utState.itemHeals[idx]);
+      playSfx("sfx_fnaf_heal");
+      utStartDialogue("Ммм... прямо как в столовой у Бабы Капы...");
+    }
+  }
+  function utConfirm() {
+    if (utState.phase === 1) {
+      const dmg = Math.max(45, Math.round(190 * Math.max(0.25, 1 - Math.abs(utState.fightPos) * 0.9)));
+      utState.bossHp = Math.max(0, utState.bossHp - dmg); utState.hurtMs = 420;
+      playSfx("sfx_ut_slash");
+      if (utState.bossHp <= 0) { utState.result = 1; utState.resultMs = 1700; utState.flavor = "* NULL SNUK ПОВЕРЖЕН СИЛОЙ!"; playSfx("sfx_victory"); }
+      else utStartDialogue(utState.bossHp < 250 ? "ARGH!! ТЕПЕРЬ ТЫ ПОЧУВСТВУЕШЬ СИНЮЮ ГРАВИТАЦИЮ!" : "Неплохо... но попробуй увернуться от костей!");
+    } else if (utState.phase === 4) {
+      utStartDodge();
+    }
+  }
+  function utStartDialogue(msg) { utState.bossHp > 0 && (utState.speech = msg, utState.spRev = 0, utState.phase = 4); }
+  function utStartDodge() {
+    utState.turn++; utState.waveP = (utState.turn - 1) % 4;
+    utState.blue = (utState.waveP === 1 || utState.waveP === 3);
+    utState.sx = 0; utState.sy = utState.blue ? 0.85 : 0; utState.svx = 0; utState.svy = 0;
+    utState.grounded = utState.blue; utState.waveMs = 5200; utState.spT = 0;
+    utState.bullets = []; utState.blasters = []; utState.phase = 5;
+  }
+  function updateUndertale(dtMs) {
+    if (utState.hurtMs > 0) utState.hurtMs = Math.max(0, utState.hurtMs - dtMs);
+    if (utState.ifr > 0) utState.ifr = Math.max(0, utState.ifr - dtMs);
+    if (utState.result !== 0) {
+      utState.resultMs -= dtMs;
+      if (utState.resultMs <= 0) {
+        if (utState.result === 1 || utState.result === 2) {
+          pacifistRoute = (utState.result === 2);
+          if (quickPlayMode) { stopMusic(); screenState = SCREEN_VICTORY; } else startStorySequence(6);
+        } else { stopMusic(); screenState = SCREEN_GAMEOVER; }
+      }
+      return;
+    }
+    if (utState.phase === 1) {
+      utState.fightPos += utState.fightDir * dtMs * 0.0024;
+      if (utState.fightPos >= 1) { utState.fightPos = 1; utState.fightDir = -1; }
+      if (utState.fightPos <= -1) { utState.fightPos = -1; utState.fightDir = 1; }
+    } else if (utState.phase === 4) {
+      if (utState.spRev < utState.speech.length) utState.spRev += 1.4;
+    } else if (utState.phase === 5) {
+      const dt = dtMs * 0.001;
+      if (utState.blue) {
+        utState.svx = utState.ix * 1.45;
+        if (utState.jmp && utState.grounded) { utState.svy = -2.25; utState.grounded = false; }
+        utState.svy += 4.8 * dt; utState.sx += utState.svx * dt; utState.sy += utState.svy * dt;
+        if (utState.sy >= 0.88) { utState.sy = 0.88; utState.svy = 0; utState.grounded = true; }
+      } else {
+        utState.svx = utState.ix * 1.45; utState.svy = utState.iy * 1.45;
+        utState.sx += utState.svx * dt; utState.sy += utState.svy * dt;
+      }
+      utState.sx = Math.max(-0.92, Math.min(0.92, utState.sx));
+      utState.sy = Math.max(-0.92, Math.min(0.92, utState.sy));
+
+      utState.spT -= dtMs;
+      if (utState.spT <= 0) {
+        if (utState.waveP === 0) {
+          utState.spT = 480; const fromL = Math.random() < 0.5;
+          utState.bullets.push({ kind: 0, x: fromL ? -1.15 : 1.15, y: (Math.random() - 0.5) * 1.6, vx: fromL ? 0.95 : -0.95, vy: 0, hw: 0.04, hh: 0.25, life: 2800 });
+        } else if (utState.waveP === 1) {
+          utState.spT = 760; const isBlue = Math.random() < 0.45;
+          utState.bullets.push({ kind: isBlue ? 1 : 0, x: 1.15, y: isBlue ? 0.2 : 0.72, vx: -1.1, vy: 0, hw: isBlue ? 0.05 : 0.045, hh: isBlue ? 0.85 : 0.22, life: 2600 });
+        } else if (utState.waveP === 2) {
+          utState.spT = 950;
+          utState.blasters.push({ horiz: Math.random() < 0.5, pos: (Math.random() - 0.5) * 1.3, ht: 0.14, warn: 680, blast: 360 });
+          playSfx("sfx_ut_blaster");
+        } else {
+          utState.spT = 560;
+          utState.bullets.push({ kind: 2, x: (Math.random() - 0.5) * 1.7, y: -1.15, vx: 0, vy: 1.05, hw: 0.05, hh: 0.05, life: 2400 });
+          if (Math.random() < 0.38) utState.blasters.push({ horiz: true, pos: 0.65, ht: 0.14, warn: 700, blast: 320 });
+        }
+      }
+      const moving = Math.abs(utState.sx - (utState.sx - utState.svx * dt)) > 0.004 || Math.abs(utState.svx) > 0.12 || Math.abs(utState.svy) > 0.12;
+      for (const b of utState.bullets) {
+        b.x += b.vx * dt; b.y += b.vy * dt; b.life -= dtMs;
+        if (utState.ifr <= 0 && Math.abs(b.x - utState.sx) < b.hw + 0.05 && Math.abs(b.y - utState.sy) < b.hh + 0.05) {
+          if (b.kind !== 1 || moving) utHitPlayer(11);
+        }
+      }
+      utState.bullets = utState.bullets.filter((b) => b.life > 0);
+      for (const bl of utState.blasters) {
+        if (bl.warn > 0) bl.warn -= dtMs;
+        else {
+          bl.blast -= dtMs;
+          const hit = bl.horiz ? (Math.abs(utState.sy - bl.pos) < bl.ht + 0.04) : (Math.abs(utState.sx - bl.pos) < bl.ht + 0.04);
+          if (utState.ifr <= 0 && hit) utHitPlayer(14);
+        }
+      }
+      utState.blasters = utState.blasters.filter((bl) => bl.warn > 0 || bl.blast > 0);
+      utState.waveMs -= dtMs;
+      if (utState.waveMs <= 0 && utState.result === 0) {
+        utState.phase = 0;
+        utState.flavor = utState.spareGauge >= 100 ? "* Дядя Шнюк не хочет драться. Жми [MERCY]!" : `* Ход ${utState.turn + 1}. Сила воли переполняет ДУШУ.`;
+      }
+    }
+  }
+  function utHitPlayer(dmg) {
+    utState.ifr = 650; utState.playerHp = Math.max(0, utState.playerHp - dmg);
+    playSfx("sfx_hurt"); flashColor = "255,34,34"; flashAlpha = 0.35;
+    if (utState.playerHp <= 0) { utState.result = 3; utState.resultMs = 1500; }
   }
 
   function findSafeCamOrbit(tx, tz, dist) {
@@ -712,11 +1086,10 @@
     if (pk.kind === 0) {
       anchorsCollected++; activateBossHunt(); playSfx("sfx_pickup");
       flashColor = "136,238,255"; flashAlpha = 0.45;
-      if (anchorsCollected >= 3) {
-        storyAct = 2; questText = `АКТ II: Разгроми NULL SNUK! (${bossHp} HP)`; startCutscene(1);
-      } else {
-        questText = `АКТ I: Якоря Памяти ${anchorsCollected}/3`;
-        showBanner("ЯКОРЬ ПАМЯТИ", `Найден Якорь (${anchorsCollected}/3)! Память Шнюка пробуждается!`, false, 4500);
+      if (anchorsCollected === 1) startStorySequence(1);
+      else if (anchorsCollected === 2) startStorySequence(3);
+      else if (anchorsCollected >= 3) {
+        storyAct = 2; questText = `ГЛАВА 4: Подвал Undertale!`; startStorySequence(5);
       }
     } else if (pk.kind === 1) {
       weaponUnlocked[WEP_SHOTGUN] = true; currentWeapon = WEP_SHOTGUN; playSfx("sfx_pickup");
@@ -742,7 +1115,7 @@
       if (rectOverlap(playerX - 16, playerY - 16, playerX + 16, playerY + 16,
                       bossX - 24, bossY - 24, bossX + 24, bossY + 24)) {
         if (Math.random() < fnfTriggerChance) {
-          startFnfBattle();
+          startFnfBattle(0, 0);
           return true;
         }
         screenState = SCREEN_JUMPSCARE; jumpscareTimerMs = 650;
@@ -753,7 +1126,10 @@
     return false;
   }
 
-  function startFnfBattle() {
+  function startFnfBattle(songIdx, returnMode) {
+    fnfSongIndex = songIdx || 0; fnfReturnMode = returnMode || 0;
+    fnfBpm = fnfSongIndex === 1 ? 168 : 150;
+    fnfTrackLabel = fnfSongIndex === 1 ? "MEGALO-SNUK (ENCORE) • 168 BPM" : "NULL RAP BATTLE • 150 BPM";
     preFnfPX = playerX; preFnfPY = playerY; preFnfBlackout = blackoutFactor;
     preFnfNpcs.length = 0;
     for (const n of npcs) preFnfNpcs.push([n.x, n.y]);
@@ -772,8 +1148,10 @@
     projectiles.length = 0; fxParticles.length = 0;
     inputMoveX = 0; inputMoveY = 0; inputFiring = false; inputSprint = false;
     fnfNotes.length = 0;
-    if (fnfChartTemplate.length > 0) {
-      for (const t of fnfChartTemplate) fnfNotes.push({ timeMs: t.timeMs, lane: t.lane, isPlayer: t.isPlayer, pitchIdx: t.pitchIdx, holdMs: t.holdMs, hit: false, missed: false });
+    const srcChart = fnfSongIndex === 1 ? fnfChart2 : fnfChart1;
+    fnfSongDurationMs = fnfSongIndex === 1 ? fnfSong2Dur : fnfSong1Dur;
+    if (srcChart.length > 0) {
+      for (const t of srcChart) fnfNotes.push({ timeMs: t.timeMs, lane: t.lane, isPlayer: t.isPlayer, pitchIdx: t.pitchIdx, holdMs: t.holdMs, hit: false, missed: false });
     } else {
       for (let b = 0; b < 20; b++) {
         const t0 = 1600 + b * 1600, pl = (b % 2 === 1);
@@ -782,7 +1160,7 @@
       fnfSongDurationMs = 34000;
     }
     fnfSongTimeMs = 0; fnfHealth = 0.5; fnfScore = 0; fnfCombo = 0; fnfHits = 0; fnfMisses = 0;
-    fnfJudgeText = "РЭП-БАТЛ!"; fnfJudgeColor = "#55ffff"; fnfJudgeTimerMs = 1300;
+    fnfJudgeText = fnfSongIndex === 1 ? "MEGALO-SNUK!" : "РЭП-БАТЛ!"; fnfJudgeColor = "#55ffff"; fnfJudgeTimerMs = 1300;
     fnfBeatPulse = 1; fnfLastBeatIdx = -1; fnfFocusTarget = 2;
     fnfBfPose = 0; fnfBfPoseTimerMs = 0; fnfSnukPose = 0; fnfSnukPoseTimerMs = 0;
     fnfResultState = 0; fnfResultTimerMs = 0;
@@ -790,7 +1168,8 @@
     blackoutFactor = 1.6; lightTintR = 0.85; lightTintG = 0.78; lightTintB = 1;
     flashColor = "102,255,255"; flashAlpha = 0.75; dangerProximity = 0; cameraShake = 0; fnfLookX = FINALE_STAGE_X;
     setCutCameraOrbit(FINALE_STAGE_X, FINALE_STAGE_Z - 10, 0, 395, 148);
-    stopMusic(); playSfx("sfx_glitch"); playSfx("sfx_bf_hey"); playFnfMusic();
+    stopMusic(); playSfx("sfx_glitch"); playSfx("sfx_bf_hey");
+    playMusicTrack(fnfSongIndex === 1 ? "audio/fnf_song2.wav" : "audio/fnf_inst.wav", false);
     screenState = SCREEN_FNF;
   }
 
@@ -855,7 +1234,7 @@
       else if (diff < -45 && diff > -500) fnfSongTimeMs += diff * 0.15;
     }
 
-    const beatIdx = Math.floor(fnfSongTimeMs / 400);
+    const beatIdx = Math.floor(fnfSongTimeMs / (60000 / Math.max(60, fnfBpm)));
     if (beatIdx !== fnfLastBeatIdx) { fnfLastBeatIdx = beatIdx; fnfBeatPulse = 1; }
     bfYOffset = fnfBeatPulse * 12; bossYOffset = fnfBeatPulse * 8;
     for (const n of npcs) n.yOffset = fnfBeatPulse * 18;
@@ -911,17 +1290,26 @@
     lightTintR = 1; lightTintG = 1; lightTintB = 1; bossYOffset = 0; bossScale = 1; bossJitterX = 0; bossJitterZ = 0;
     fxParticles.length = 0; bossPath = null; bossPathIdx = 0;
 
-    let bestD2 = -1, kx = spawnBX, ky = spawnBY;
-    for (const fl of floors) {
-      const d2 = (fl.x - playerX) ** 2 + (fl.z - playerY) ** 2;
-      if (d2 > bestD2 && !collidesEntity(fl.x, fl.z, 24, true)) { bestD2 = d2; kx = fl.x; ky = fl.z; }
-    }
-    bossX = kx; bossY = ky;
-    damageBoss(100, 8000);
-    if (bossPhase < 4 && screenState !== SCREEN_CUTSCENE) {
-      screenState = SCREEN_PLAYING;
-      playMusic();
-      showBanner("ФНФ ПОБЕДА!", `Шнюк оглушён рэпом (-100 HP) и отброшен! Счёт: ${fnfScore}`, false, 5000);
+    if (quickPlayMode || fnfReturnMode === 3) {
+      stopMusic(); screenState = SCREEN_VICTORY;
+    } else if (fnfReturnMode === 1) {
+      startStorySequence(4);
+    } else if (fnfReturnMode === 2) {
+      campaignChapter = 6; bossPhase = 4; bossCorrupted = false; mobs.length = 0; projectiles.length = 0;
+      stopMusic(); startCutscene(2);
+    } else {
+      let bestD2 = -1, kx = spawnBX, ky = spawnBY;
+      for (const fl of floors) {
+        const d2 = (fl.x - playerX) ** 2 + (fl.z - playerY) ** 2;
+        if (d2 > bestD2 && !collidesEntity(fl.x, fl.z, 24, true)) { bestD2 = d2; kx = fl.x; ky = fl.z; }
+      }
+      bossX = kx; bossY = ky;
+      damageBoss(100, 8000);
+      if (bossPhase < 4 && screenState !== SCREEN_CUTSCENE) {
+        screenState = SCREEN_PLAYING;
+        playMusic();
+        showBanner("ФНФ ПОБЕДА!", `Шнюк оглушён рэпом (-100 HP)! Счёт: ${fnfScore}`, false, 5000);
+      }
     }
   }
 
@@ -937,6 +1325,13 @@
     if (bannerTimerMs > 0) { bannerTimerMs -= dtMs; if (bannerTimerMs <= 0) { bannerTimerMs = 0; bannerText = ""; } }
 
     if (screenState === SCREEN_MENU) { bossCorrupted = true; cameraYawDeg = (elapsedMs * 0.012) % 360; return; }
+    if (screenState === SCREEN_STORY) {
+      const st = currentStory[storyIndex], tgt = storyReplyOverride || (st ? st.text : "");
+      if (storyReveal < tgt.length) storyReveal = Math.min(tgt.length, storyReveal + 1.8);
+      return;
+    }
+    if (screenState === SCREEN_FNAF_WORLD) { updateFnafWorld(dtMs); return; }
+    if (screenState === SCREEN_UNDERTALE) { updateUndertale(dtMs); return; }
     if (screenState === SCREEN_CUTSCENE) {
       cutsceneStepTimeMs += dtMs;
       const st = currentCutscene[cutsceneIndex];
@@ -1331,6 +1726,12 @@
   let fireCx = 0, fireCy = 0, fireR = 0, useCx = 0, useCy = 0, useR = 0, wepCx = 0, wepCy = 0, wepR = 0;
   let sprCx = 0, sprCy = 0, sprR = 0, rstCx = 0, rstCy = 0, rstR = 0;
   let playRect = {}, hcRect = {}, fbRect = {}, fnfRect = {}, skipRect = {}, replayRect = {}, mmRect = {};
+  let qFnf1Rect = {}, qFnf2Rect = {}, qFnafRect = {}, qUtRect = {};
+  let choiceARect = {}, choiceBRect = {}, storyNextRect = {};
+  const fwHeroRects = [{}, {}, {}, {}], fwSkillRects = [{}, {}, {}];
+  let utBoxRect = {}, utBackRect = {}, utJumpRect = {};
+  const utBtnRects = [{}, {}, {}, {}], utSubRects = [{}, {}, {}, {}];
+  let utSoulId = null, utJumpId = null, utLastX = 0, utLastY = 0;
   const keypadRects = [];
   const KEYPAD_LABELS = ["1","2","3","4","5","6","7","8","9","C","0","OK","ВЗЛОМ","✕"];
   const FNF_COLS = ["#ff44cc", "#33eeff", "#44ff55", "#ff4444"];
@@ -1355,10 +1756,32 @@
     mmRect = { x: w - mmW - unit * 0.025, y: unit * 0.025, w: mmW, h: mmH };
     rstR = unit * 0.042; rstCx = mmRect.x - rstR - unit * 0.025; rstCy = unit * 0.068;
 
-    playRect = { x: w * 0.5 - unit * 0.32, y: h * 0.43, w: unit * 0.64, h: unit * 0.14 };
-    hcRect = { x: w * 0.5 - unit * 0.52, y: h * 0.61, w: unit * 0.50, h: unit * 0.11 };
-    fbRect = { x: w * 0.5 + unit * 0.02, y: h * 0.61, w: unit * 0.50, h: unit * 0.11 };
-    fnfRect = { x: w * 0.5 - unit * 0.52, y: h * 0.75, w: unit * 1.04, h: unit * 0.11 };
+    playRect = { x: w * 0.5 - unit * 0.44, y: h * 0.38, w: unit * 0.88, h: unit * 0.13 };
+    const qw = unit * 0.255, qg = unit * 0.018, qx0 = w * 0.5 - (4 * qw + 3 * qg) * 0.5, qy = h * 0.545;
+    qFnf1Rect = { x: qx0, y: qy, w: qw, h: unit * 0.095 };
+    qFnf2Rect = { x: qx0 + qw + qg, y: qy, w: qw, h: unit * 0.095 };
+    qFnafRect = { x: qx0 + 2 * (qw + qg), y: qy, w: qw, h: unit * 0.095 };
+    qUtRect = { x: qx0 + 3 * (qw + qg), y: qy, w: qw, h: unit * 0.095 };
+    const tw = unit * 0.34, th = unit * 0.09, ty = h * 0.72, tx0 = w * 0.5 - (3 * tw + 2 * qg) * 0.5;
+    hcRect = { x: tx0, y: ty, w: tw, h: th };
+    fbRect = { x: tx0 + tw + qg, y: ty, w: tw, h: th };
+    fnfRect = { x: tx0 + 2 * (tw + qg), y: ty, w: tw, h: th };
+    const cw = Math.min(w * 0.42, unit * 0.62);
+    choiceARect = { x: w * 0.5 - cw - unit * 0.02, y: h * 0.52, w: cw, h: unit * 0.10 };
+    choiceBRect = { x: w * 0.5 + unit * 0.02, y: h * 0.52, w: cw, h: unit * 0.10 };
+    storyNextRect = { x: w - unit * 0.31, y: h - unit * 0.12, w: unit * 0.28, h: unit * 0.09 };
+    const hw = w * 0.25, hh = h * 0.132, hx = w * 0.72, hy0 = h * 0.14, hGap = h * 0.148;
+    for (let i = 0; i < 4; i++) fwHeroRects[i] = { x: hx, y: hy0 + i * hGap, w: hw, h: hh };
+    const sw2 = w * 0.28, sg2 = w * 0.02, sy2 = h * 0.83, sx0 = w * 0.5 - (3 * sw2 + 2 * sg2) * 0.5;
+    for (let i = 0; i < 3; i++) fwSkillRects[i] = { x: sx0 + i * (sw2 + sg2), y: sy2, w: sw2, h: h * 0.135 };
+    const bw2 = Math.min(w * 0.62, unit * 0.72), bh2 = Math.min(h * 0.33, unit * 0.44);
+    utBoxRect = { x: w * 0.5 - bw2 * 0.5, y: h * 0.43, w: bw2, h: bh2 };
+    const uw = w * 0.19, ug = w * 0.025, uy = h * 0.84, ux0 = w * 0.5 - (4 * uw + 3 * ug) * 0.5;
+    for (let i = 0; i < 4; i++) utBtnRects[i] = { x: ux0 + i * (uw + ug), y: uy, w: uw, h: h * 0.12 };
+    const subW = (bw2 - unit * 0.06) * 0.5, subH = unit * 0.095;
+    for (let i = 0; i < 4; i++) utSubRects[i] = { x: utBoxRect.x + unit * 0.02 + (i % 2) * (subW + unit * 0.02), y: utBoxRect.y + unit * 0.03 + ((i / 2) | 0) * (subH + unit * 0.025), w: subW, h: subH };
+    utBackRect = { x: utBoxRect.x + bw2 - unit * 0.22, y: utBoxRect.y + bh2 - unit * 0.08, w: unit * 0.20, h: unit * 0.065 };
+    utJumpRect = { x: w * 0.80, y: h * 0.52, w: w * 0.17, h: h * 0.24 };
     skipRect = { x: w - unit * 0.3, y: unit * 0.05, w: unit * 0.25, h: unit * 0.09 };
     replayRect = { x: w * 0.5 - unit * 0.28, y: h * 0.68, w: unit * 0.56, h: unit * 0.13 };
 
@@ -1394,33 +1817,35 @@
     ctx.clearRect(0, 0, w, h);
 
     if (screenState === SCREEN_MENU) {
-      ctx.fillStyle = "rgba(10,12,18,0.65)"; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = "rgba(8,10,20,0.72)"; ctx.fillRect(0, 0, w, h);
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
-      ctx.fillStyle = "#ff4646"; ctx.font = `bold ${Math.round(unit * 0.082)}px -apple-system, sans-serif`;
-      ctx.fillText("NULL SNUK", w * 0.5, h * 0.16);
-      ctx.fillStyle = "#ffdc5a"; ctx.font = `bold ${Math.round(unit * 0.044)}px -apple-system, sans-serif`;
-      ctx.fillText("SCARY UNCLE 3D • ШКОЛА ПОД ИВОЙ", w * 0.5, h * 0.27);
-      ctx.fillStyle = "#d2dcf0"; ctx.font = `${Math.round(unit * 0.028)}px -apple-system, sans-serif`;
-      ctx.fillText("Огромная карта • Лунтик • Баба Капа • Кузя • Шер • 4 пушки • 3 фазы босса", w * 0.5, h * 0.36);
+      ctx.fillStyle = "#ff3868"; ctx.font = `bold ${Math.round(unit * 0.072)}px -apple-system, sans-serif`;
+      ctx.fillText("NULL SNUK: MULTIVERSE EDITION", w * 0.5, h * 0.14);
+      ctx.fillStyle = "#ffdd66"; ctx.font = `bold ${Math.round(unit * 0.032)}px -apple-system, sans-serif`;
+      ctx.fillText("6 Глав • Scary Uncle 3D • FNF (2 песни) • FNaF World • UNDERTALE", w * 0.5, h * 0.22);
+      ctx.fillStyle = "#99ffee"; ctx.font = `${Math.round(unit * 0.025)}px -apple-system, sans-serif`;
+      ctx.fillText("Пощади Дядю Шнюка (ACT -> MERCY) для Истинной Пацифист-концовки!", w * 0.5, h * 0.28);
 
-      rRect(playRect, unit * 0.028); ctx.fillStyle = "#ebaf28"; ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,0.6)"; ctx.lineWidth = sw; ctx.stroke();
-      ctx.fillStyle = "#121216"; ctx.font = `bold ${Math.round(unit * 0.048)}px -apple-system, sans-serif`;
-      ctx.fillText("ИГРАТЬ (СЮЖЕТ)", playRect.x + playRect.w * 0.5, playRect.y + playRect.h * 0.5);
-
-      rRect(hcRect, unit * 0.02); ctx.fillStyle = hardcoreCrash ? "#a52323" : "#2d4637"; ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.025)}px -apple-system, sans-serif`;
-      ctx.fillText(`ХАРДКОР (ВЫЛЕТ): ${hardcoreCrash ? "ВКЛ" : "ВЫКЛ"}`, hcRect.x + hcRect.w * 0.5, hcRect.y + hcRect.h * 0.5);
-
-      rRect(fbRect, unit * 0.02); ctx.fillStyle = fullbright ? "#4b91be" : "#262a36"; ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.fillText(`ФУЛБРАЙТ ЧИТ: ${fullbright ? "ВКЛ" : "ВЫКЛ"}`, fbRect.x + fbRect.w * 0.5, fbRect.y + fbRect.h * 0.5);
-
-      const fnfAlways = fnfTriggerChance >= 0.5;
-      rRect(fnfRect, unit * 0.02); ctx.fillStyle = fnfAlways ? "#c32d9b" : "#412d6e"; ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#fff";
-      ctx.fillText(`ФНФ БАТЛ ЗА БОЙФРЕНДА ПРИ ПОИМКЕ: ${fnfAlways ? "100% (ТЕСТ)" : "10% (ШАНС)"}`, fnfRect.x + fnfRect.w * 0.5, fnfRect.y + fnfRect.h * 0.5);
+      const drawBtn = (r, bg, fg, lbl, fs) => {
+        rRect(r, unit * 0.02); ctx.fillStyle = bg; ctx.fill();
+        ctx.strokeStyle = fg; ctx.lineWidth = sw; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(fs)}px -apple-system, sans-serif`;
+        ctx.fillText(lbl, r.x + r.w * 0.5, r.y + r.h * 0.5);
+      };
+      drawBtn(playRect, "#288cff", "#fff", "▶  НАЧАТЬ СЮЖЕТ (6 ГЛАВ)", unit * 0.042);
+      drawBtn(qFnf1Rect, "#cc2890", "#ffaaff", "ФНФ 1 (150)", unit * 0.026);
+      drawBtn(qFnf2Rect, "#8822ee", "#eeaaff", "ФНФ 2 (168)", unit * 0.026);
+      drawBtn(qFnafRect, "#2299aa", "#88ffff", "FNaF World", unit * 0.026);
+      drawBtn(qUtRect, "#222222", "#ffdd44", "UNDERTALE", unit * 0.026);
+      drawBtn(hcRect, hardcoreCrash ? "#b82038" : "#2c344a", "#fff", hardcoreCrash ? "ХАРДКОР: ВКЛ" : "ХАРДКОР: ВЫКЛ", unit * 0.024);
+      drawBtn(fbRect, fullbright ? "#24a058" : "#2c344a", "#fff", fullbright ? "ФУЛБРАЙТ: ВКЛ" : "ФУЛБРАЙТ: ВЫКЛ", unit * 0.024);
+      drawBtn(fnfRect, fnfTriggerChance >= 0.5 ? "#cc2890" : "#2c344a", "#fff", `ШАНС ФНФ: ${Math.round(fnfTriggerChance * 100)}%`, unit * 0.024);
       return;
     }
+
+    if (screenState === SCREEN_STORY) { drawStoryVN(w, h, unit, sw); return; }
+    if (screenState === SCREEN_FNAF_WORLD) { drawFnafWorld(w, h, unit, sw); return; }
+    if (screenState === SCREEN_UNDERTALE) { drawUndertale(w, h, unit, sw); return; }
 
     if (screenState === SCREEN_PLAYING && dangerProximity > 0.02) {
       ctx.strokeStyle = `rgba(235,20,20,${(dangerProximity * 0.68).toFixed(3)})`;
@@ -1526,7 +1951,7 @@
       ctx.textAlign = "center"; ctx.textBaseline = "middle";
       ctx.fillStyle = vic ? "#ffe164" : "#ff4646";
       ctx.font = `bold ${Math.round(unit * 0.075)}px -apple-system, sans-serif`;
-      ctx.fillText(vic ? "ПОБЕДА! ШКОЛА СПАСЕНА!" : "ВЫ ПОГИБЛИ...", w * 0.5, h * 0.22);
+      ctx.fillText(vic ? (pacifistRoute ? "✨ ИСТИННАЯ ПАЦИФИСТ-КОНЦОВКА ✨" : "★ ПОБЕДА В МУЛЬТИВСЕЛЕННОЙ ★") : "ВЫ ПОГИБЛИ...", w * 0.5, h * 0.22);
       const sec = Math.round(playTimeSec);
       const tStr = `${String((sec / 60) | 0).padStart(2, "0")}:${String(sec % 60).padStart(2, "0")}`;
       const rank = (sec < 180 && notesFound >= 4) ? "S" : (sec < 300 ? "A" : "B");
@@ -1758,7 +2183,7 @@
     ctx.fillStyle = "rgba(12,10,24,0.7)"; ctx.fill(); ctx.strokeStyle = "rgba(255,255,255,0.55)"; ctx.lineWidth = sw; ctx.stroke();
     ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
     ctx.font = `bold ${Math.round(unit * 0.024)}px -apple-system, sans-serif`;
-    ctx.fillStyle = "#ff82e6"; ctx.fillText("NULL RAP BATTLE • 150 BPM", pad + unit * 0.018, pad + unit * 0.032);
+    ctx.fillStyle = "#ff82e6"; ctx.fillText(fnfTrackLabel, pad + unit * 0.018, pad + unit * 0.032);
     const sp = Math.max(0, Math.min(1, fnfSongTimeMs / Math.max(1, fnfSongDurationMs)));
     ctx.fillStyle = "rgba(255,255,255,0.25)"; ctx.fillRect(pad + unit * 0.018, pad + unit * 0.048, unit * 0.404, unit * 0.02);
     ctx.fillStyle = "#41e6ff"; ctx.fillRect(pad + unit * 0.018, pad + unit * 0.048, unit * 0.404 * sp, unit * 0.02);
@@ -1792,13 +2217,234 @@
     inputMoveY = Math.abs(-dy / joyR) < 0.08 ? 0 : -dy / joyR;
   }
 
+  function drawStoryVN(w, h, unit, sw) {
+    ctx.fillStyle = "#0a0d18"; ctx.fillRect(0, 0, w, h);
+    const st = currentStory[storyIndex]; if (!st) return;
+    ctx.fillStyle = "#141828"; ctx.fillRect(0, 0, w, unit * 0.095);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillStyle = "#ffdd66";
+    ctx.font = `bold ${Math.round(unit * 0.034)}px -apple-system, sans-serif`;
+    ctx.fillText(st.ch, w * 0.5, unit * 0.048);
+
+    const fR = { x: w * 0.16, y: unit * 0.115, w: w * 0.68, h: h * 0.50 };
+    rRect(fR, unit * 0.025); ctx.fillStyle = "#1a2236"; ctx.fill();
+    const ph = loadedImgs[st.photo];
+    if (ph && ph.width > 0) ctx.drawImage(ph, fR.x + 8, fR.y + 8, fR.w - 16, fR.h - 16);
+    ctx.strokeStyle = "#66ccff"; ctx.lineWidth = sw; ctx.stroke();
+
+    const drawCh = (r, bg, brd, txt) => {
+      rRect(r, unit * 0.02); ctx.fillStyle = bg; ctx.fill(); ctx.strokeStyle = brd; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+      ctx.font = `bold ${Math.round(unit * 0.025)}px -apple-system, sans-serif`;
+      ctx.fillText(txt, r.x + r.w * 0.5, r.y + r.h * 0.5);
+    };
+    if (st.cA && !storyReplyOverride) {
+      drawCh(choiceARect, "#1f66cc", "#66eeff", st.cA);
+      drawCh(choiceBRect, "#993388", "#ff88ee", st.cB);
+    }
+
+    const by = h * 0.65, bx = w * 0.05, bw = w * 0.90, bh = h * 0.31;
+    rRect({ x: bx, y: by, w: bw, h: bh }, unit * 0.02);
+    ctx.fillStyle = "rgba(14,18,32,0.94)"; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.stroke();
+    const port = loadedImgs[st.port];
+    if (port) { const ps = h * 0.23; ctx.drawImage(port, bx + unit * 0.02, by + unit * 0.025, ps, ps); }
+    const tx = w * 0.24, shown = (storyReplyOverride || st.text).slice(0, Math.floor(storyReveal));
+    ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#ffee77";
+    ctx.font = `bold ${Math.round(unit * 0.032)}px -apple-system, sans-serif`;
+    ctx.fillText(st.sp, tx, by + unit * 0.055);
+    ctx.fillStyle = "#fff"; ctx.font = `${Math.round(unit * 0.027)}px -apple-system, sans-serif`;
+    let ty = by + unit * 0.10;
+    for (const ln of wrapLines(shown, w * 0.66)) { ctx.fillText(ln, tx, ty); ty += unit * 0.038; }
+    if (!st.cA || storyReplyOverride) drawCh(storyNextRect, "#288cff", "#fff", "ДАЛЕЕ ▶");
+  }
+
+  function drawFnafWorld(w, h, unit, sw) {
+    ctx.fillStyle = "#100c24"; ctx.fillRect(0, 0, w, h);
+    const bg = loadedImgs["photo_stage"];
+    if (bg) { ctx.save(); ctx.globalAlpha = 0.28; ctx.drawImage(bg, 0, 0, w, h); ctx.restore(); }
+    ctx.fillStyle = "rgba(12,16,34,0.75)"; ctx.fillRect(0, 0, w, h * 0.115);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = "#44ffee"; ctx.font = `bold ${Math.round(unit * 0.032)}px -apple-system, sans-serif`;
+    ctx.fillText(`FNAF WORLD • ВОЛНА ${fw.wave} / 3`, w * 0.22, h * 0.06);
+    ctx.fillStyle = "#ffee88"; ctx.font = `bold ${Math.round(unit * 0.025)}px -apple-system, sans-serif`;
+    ctx.fillText(fw.banner, w * 0.65, h * 0.06);
+
+    const eStep = (h * 0.56) / Math.max(2, fw.enemies.length);
+    for (let i = 0; i < fw.enemies.length; i++) {
+      const en = fw.enemies[i]; if (en.hp <= 0) continue;
+      const cx = w * 0.22 + (i % 2) * (w * 0.08) + en.lx * unit * 0.10, cy = h * 0.28 + i * eStep;
+      const sz = unit * (fw.enemies.length === 1 ? 0.24 : 0.17);
+      const im = loadedImgs[en.sp];
+      if (im) ctx.drawImage(im, cx - sz * 0.5, cy - sz * 0.5, sz, sz);
+      ctx.fillStyle = "#281018"; ctx.fillRect(cx - sz * 0.5, cy + sz * 0.52, sz, unit * 0.022);
+      ctx.fillStyle = "#ff3855"; ctx.fillRect(cx - sz * 0.5, cy + sz * 0.52, sz * (en.hp / en.maxHp), unit * 0.022);
+      ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.022)}px -apple-system, sans-serif`;
+      ctx.fillText(`${en.name} ${en.hp}`, cx, cy - sz * 0.54);
+    }
+
+    const ang = fw.elapsedMs * 0.0028, bl = loadedImgs["fw_byte_laser"], bh = loadedImgs["fw_byte_heal"];
+    if (bl) ctx.drawImage(bl, w * 0.52 + Math.cos(ang) * unit * 0.06 - unit * 0.045, h * 0.36 + Math.sin(ang) * unit * 0.05 - unit * 0.045, unit * 0.09, unit * 0.09);
+    if (bh) ctx.drawImage(bh, w * 0.52 + Math.cos(ang + 3.14) * unit * 0.06 - unit * 0.045, h * 0.54 + Math.sin(ang + 3.14) * unit * 0.05 - unit * 0.045, unit * 0.09, unit * 0.09);
+
+    for (let i = 0; i < 4; i++) {
+      const hr = fw.heroes[i], r = fwHeroRects[i], sel = fw.selectedHero === i, ready = hr.hp > 0 && hr.atb >= 1;
+      rRect(r, unit * 0.018);
+      ctx.fillStyle = hr.hp <= 0 ? "rgba(34,24,36,0.75)" : (sel ? "rgba(30,58,104,0.88)" : "rgba(20,24,40,0.82)"); ctx.fill();
+      ctx.strokeStyle = sel ? "#ffee55" : (ready ? "#44ff88" : "#556688"); ctx.lineWidth = sel ? 4 : 2; ctx.stroke();
+      const hb = loadedImgs[hr.sp], ps = r.h * 0.80;
+      if (hb) ctx.drawImage(hb, r.x + 8 + hr.lx * unit * 0.04, r.y + 8, ps, ps);
+      const tx = r.x + ps + 16, bw = r.w - ps - 26;
+      ctx.textAlign = "left"; ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.024)}px -apple-system, sans-serif`;
+      ctx.fillText(`${hr.name} ${hr.hp}/${hr.maxHp}`, tx, r.y + r.h * 0.30);
+      ctx.fillStyle = "#281822"; ctx.fillRect(tx, r.y + r.h * 0.45, bw, r.h * 0.14);
+      ctx.fillStyle = "#44ee77"; ctx.fillRect(tx, r.y + r.h * 0.45, bw * (hr.hp / hr.maxHp), r.h * 0.14);
+      ctx.fillStyle = "#182238"; ctx.fillRect(tx, r.y + r.h * 0.67, bw, r.h * 0.15);
+      ctx.fillStyle = ready ? "#ffee44" : "#33bbff"; ctx.fillRect(tx, r.y + r.h * 0.67, bw * Math.min(1, hr.atb), r.h * 0.15);
+    }
+
+    for (const v of fw.visuals) {
+      ctx.fillStyle = v.col; ctx.beginPath();
+      ctx.arc((v.x0 + (v.x1 - v.x0) * v.pr) * w, (v.y0 + (v.y1 - v.y0) * v.pr) * h, unit * 0.025, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.textAlign = "center";
+    for (const p of fw.popups) {
+      ctx.fillStyle = p.col; ctx.font = `bold ${Math.round(unit * 0.036)}px -apple-system, sans-serif`;
+      ctx.fillText(p.txt, p.nx * w, p.ny * h);
+    }
+    const act = fw.heroes[fw.selectedHero];
+    if (act && act.hp > 0 && act.atb >= 1 && fw.result === 0) {
+      for (let i = 0; i < 3; i++) {
+        const sk = act.sk[i], r = fwSkillRects[i];
+        rRect(r, unit * 0.02); ctx.fillStyle = sk.col; ctx.fill(); ctx.strokeStyle = "#fff"; ctx.lineWidth = sw; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.028)}px -apple-system, sans-serif`;
+        ctx.fillText(sk.name, r.x + r.w * 0.5, r.y + r.h * 0.5);
+      }
+    } else {
+      ctx.fillStyle = "#aaccff"; ctx.font = `bold ${Math.round(unit * 0.03)}px -apple-system, sans-serif`;
+      ctx.fillText(fw.result === 1 ? "ПОБЕДА ВО FLIPSIDE!" : "Ждём ATB-шкалу...", w * 0.5, h * 0.90);
+    }
+  }
+
+  function drawUndertale(w, h, unit, sw) {
+    ctx.fillStyle = "#000"; ctx.fillRect(0, 0, w, h);
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = utState.spareGauge >= 100 ? "#ffee44" : "#fff";
+    ctx.font = `bold ${Math.round(unit * 0.028)}px monospace`;
+    ctx.fillText(`NULL SNUK   HP ${utState.bossHp}/${utState.bossMaxHp}   |   ПОЩАДА: ${utState.spareGauge}%`, w * 0.5, unit * 0.042);
+    const bw = w * 0.56, bx0 = w * 0.5 - bw * 0.5;
+    ctx.fillStyle = "#311"; ctx.fillRect(bx0, unit * 0.06, bw, unit * 0.022);
+    ctx.fillStyle = "#3f4"; ctx.fillRect(bx0, unit * 0.06, bw * (utState.bossHp / utState.bossMaxHp), unit * 0.022);
+    ctx.fillStyle = "#540"; ctx.fillRect(bx0, unit * 0.086, bw, unit * 0.016);
+    ctx.fillStyle = "#fd3"; ctx.fillRect(bx0, unit * 0.086, bw * Math.min(1, utState.spareGauge / 100), unit * 0.016);
+
+    const ub = loadedImgs["ut_snuk"], us = h * 0.27, shk = utState.hurtMs > 0 ? Math.sin(utState.hurtMs * 0.09) * unit * 0.02 : 0;
+    if (ub) ctx.drawImage(ub, w * 0.5 - us * 0.5 + shk, h * 0.125, us, us);
+    if (utState.phase === 4 && utState.speech) {
+      rRect({ x: w * 0.61, y: h * 0.14, w: w * 0.33, h: h * 0.20 }, unit * 0.02);
+      ctx.fillStyle = "#fff"; ctx.fill(); ctx.fillStyle = "#000"; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+      ctx.font = `bold ${Math.round(unit * 0.025)}px -apple-system, sans-serif`;
+      let sy = h * 0.19;
+      for (const ln of wrapLines(utState.speech.slice(0, Math.floor(utState.spRev)), w * 0.30)) { ctx.fillText(ln, w * 0.63, sy); sy += unit * 0.034; }
+    }
+
+    ctx.fillStyle = "#000"; ctx.fillRect(utBoxRect.x, utBoxRect.y, utBoxRect.w, utBoxRect.h);
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = Math.max(4, unit * 0.008);
+    ctx.strokeRect(utBoxRect.x, utBoxRect.y, utBoxRect.w, utBoxRect.h);
+    const bCx = utBoxRect.x + utBoxRect.w * 0.5, bCy = utBoxRect.y + utBoxRect.h * 0.5, bw2 = utBoxRect.w * 0.5, bh2 = utBoxRect.h * 0.5;
+
+    if (utState.phase === 0 || utState.phase === 4) {
+      ctx.textAlign = "left"; ctx.textBaseline = "alphabetic"; ctx.fillStyle = "#fff";
+      ctx.font = `bold ${Math.round(unit * 0.028)}px -apple-system, sans-serif`;
+      let fy = utBoxRect.y + unit * 0.06;
+      for (const ln of wrapLines(utState.flavor, utBoxRect.w - unit * 0.06)) { ctx.fillText(ln, utBoxRect.x + unit * 0.03, fy); fy += unit * 0.04; }
+      if (utState.phase === 4) {
+        ctx.textAlign = "center"; ctx.fillStyle = "#ffee55";
+        ctx.fillText("[ НАЖМИ ДЛЯ ПРОДОЛЖЕНИЯ ]", bCx, utBoxRect.y + utBoxRect.h - unit * 0.03);
+      }
+    } else if (utState.phase === 1) {
+      ctx.fillStyle = "#334"; ctx.fillRect(utBoxRect.x + 18, bCy - 24, utBoxRect.w - 36, 48);
+      ctx.fillStyle = "#4f6"; ctx.fillRect(bCx - 12, utBoxRect.y + 12, 24, utBoxRect.h - 24);
+      ctx.fillStyle = "#fff"; ctx.fillRect(bCx + utState.fightPos * utBoxRect.w * 0.46 - 6, utBoxRect.y + 6, 12, utBoxRect.h - 12);
+      ctx.textAlign = "center"; ctx.fillStyle = "#f86"; ctx.font = `bold ${Math.round(unit * 0.025)}px -apple-system, sans-serif`;
+      ctx.fillText("НАЖМИ ДЛЯ УДАРА!", bCx, utBoxRect.y + utBoxRect.h - unit * 0.025);
+    } else if (utState.phase === 2 || utState.phase === 3) {
+      const cnt = utState.phase === 2 ? 4 : 3;
+      for (let i = 0; i < cnt; i++) {
+        const r = utSubRects[i]; rRect(r, 8); ctx.fillStyle = "#14182c"; ctx.fill(); ctx.strokeStyle = "#ff8"; ctx.lineWidth = 2; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `bold ${Math.round(unit * 0.023)}px -apple-system, sans-serif`;
+        ctx.fillText("* " + (utState.phase === 2 ? UT_ACTS[i] : (utState.itemUsed[i] ? "(Съедено)" : utState.items[i])), r.x + r.w * 0.5, r.y + r.h * 0.5);
+      }
+      rRect(utBackRect, 8); ctx.fillStyle = "#322"; ctx.fill(); ctx.strokeStyle = "#f88"; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.fillText("НАЗАД", utBackRect.x + utBackRect.w * 0.5, utBackRect.y + utBackRect.h * 0.5);
+    } else if (utState.phase === 5) {
+      for (const bl of utState.blasters) {
+        ctx.fillStyle = bl.warn <= 0 ? "#fff" : "rgba(255,50,68,0.5)";
+        if (bl.horiz) ctx.fillRect(utBoxRect.x, bCy + (bl.pos - bl.ht) * bh2, utBoxRect.w, bl.ht * 2 * bh2);
+        else ctx.fillRect(bCx + (bl.pos - bl.ht) * bw2, utBoxRect.y, bl.ht * 2 * bw2, utBoxRect.h);
+      }
+      for (const bu of utState.bullets) {
+        ctx.fillStyle = bu.kind === 1 ? "#33d8ff" : "#fff";
+        ctx.fillRect(bCx + (bu.x - bu.hw) * bw2, bCy + (bu.y - bu.hh) * bh2, bu.hw * 2 * bw2, bu.hh * 2 * bh2);
+      }
+      if (((utState.ifr / 80) | 0) % 2 === 0) {
+        ctx.fillStyle = utState.blue ? "#2288ff" : "#ff1e2d";
+        ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.font = `bold ${Math.round(unit * 0.045)}px sans-serif`;
+        ctx.fillText("♥", bCx + utState.sx * bw2, bCy + utState.sy * bh2);
+      }
+      if (utState.blue) {
+        rRect(utJumpRect, 14); ctx.fillStyle = "#1844aa"; ctx.fill(); ctx.strokeStyle = "#6cf"; ctx.lineWidth = 3; ctx.stroke();
+        ctx.fillStyle = "#fff"; ctx.textAlign = "center"; ctx.font = `bold ${Math.round(unit * 0.03)}px sans-serif`;
+        ctx.fillText("ПРЫЖОК ▲", utJumpRect.x + utJumpRect.w * 0.5, utJumpRect.y + utJumpRect.h * 0.5);
+      }
+    }
+
+    ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillStyle = utState.blue ? "#4cf" : "#fe5"; ctx.font = `bold ${Math.round(unit * 0.027)}px monospace`;
+    ctx.fillText(`ДУША   HP ${utState.playerHp}/${utState.playerMaxHp}${utState.blue ? "   [СИНЯЯ ГРАВИТАЦИЯ]" : ""}`, w * 0.5, h * 0.805);
+    const lbls = ["⚔ FIGHT", "★ ACT", "🥧 ITEM", "💛 MERCY"];
+    for (let i = 0; i < 4; i++) {
+      const r = utBtnRects[i], glow = i === 3 && utState.spareGauge >= 100;
+      rRect(r, 10); ctx.fillStyle = glow ? "#860" : "#141010"; ctx.fill();
+      ctx.strokeStyle = glow ? "#fe3" : "#f82"; ctx.lineWidth = 3; ctx.stroke();
+      ctx.fillStyle = "#fff"; ctx.font = `bold ${Math.round(unit * 0.026)}px -apple-system, sans-serif`;
+      ctx.fillText(lbls[i], r.x + r.w * 0.5, r.y + r.h * 0.5);
+    }
+  }
+
   function handleModalTap(x, y) {
     unlockAudio();
     if (screenState === SCREEN_MENU) {
-      if (inR(x, y, playRect)) { resetGameplayState(); startCutscene(0); }
+      if (inR(x, y, playRect)) { resetGameplayState(); startStorySequence(0); }
+      else if (inR(x, y, qFnf1Rect)) { resetGameplayState(); quickPlayMode = true; startFnfBattle(0, 3); }
+      else if (inR(x, y, qFnf2Rect)) { resetGameplayState(); quickPlayMode = true; startFnfBattle(1, 3); }
+      else if (inR(x, y, qFnafRect)) { resetGameplayState(); quickPlayMode = true; enterFnafWorld(); }
+      else if (inR(x, y, qUtRect)) { resetGameplayState(); quickPlayMode = true; enterUndertale(); }
       else if (inR(x, y, hcRect)) hardcoreCrash = !hardcoreCrash;
       else if (inR(x, y, fbRect)) fullbright = !fullbright;
       else if (inR(x, y, fnfRect)) fnfTriggerChance = fnfTriggerChance < 0.5 ? 1.0 : 0.10;
+      return true;
+    }
+    if (screenState === SCREEN_STORY) {
+      const st = currentStory[storyIndex];
+      if (st && st.cA && !storyReplyOverride) {
+        if (inR(x, y, choiceARect)) storyChoose(0);
+        else if (inR(x, y, choiceBRect)) storyChoose(1);
+        return true;
+      }
+      storyAdvance();
+      return true;
+    }
+    if (screenState === SCREEN_FNAF_WORLD) {
+      for (let i = 0; i < 4; i++) if (inR(x, y, fwHeroRects[i]) && fw.heroes[i].hp > 0) { fw.selectedHero = i; return true; }
+      for (let i = 0; i < 3; i++) if (inR(x, y, fwSkillRects[i])) { fwUseSkill(i); return true; }
+      return true;
+    }
+    if (screenState === SCREEN_UNDERTALE) {
+      if (utState.phase === 0) { for (let i = 0; i < 4; i++) if (inR(x, y, utBtnRects[i])) { utMainOption(i); return true; } }
+      else if (utState.phase === 1 || utState.phase === 4) { utConfirm(); return true; }
+      else if (utState.phase === 2 || utState.phase === 3) {
+        if (inR(x, y, utBackRect)) { utState.phase = 0; return true; }
+        for (let i = 0; i < (utState.phase === 2 ? 4 : 3); i++) if (inR(x, y, utSubRects[i])) { utSubOption(i); return true; }
+      }
       return true;
     }
     if (screenState === SCREEN_CUTSCENE) {
@@ -1816,7 +2462,7 @@
       return true;
     }
     if (screenState === SCREEN_GAMEOVER || screenState === SCREEN_VICTORY) {
-      if (inR(x, y, replayRect)) { sprintToggled = false; inputSprint = false; inputFiring = false; resetGameplayState(); startCutscene(0); }
+      if (inR(x, y, replayRect)) { sprintToggled = false; inputSprint = false; inputFiring = false; resetGameplayState(); startStorySequence(0); }
       return true;
     }
     return false;
@@ -1832,8 +2478,13 @@
         fnfPressLane(lane);
         continue;
       }
+      if (screenState === SCREEN_UNDERTALE && utState.phase === 5) {
+        if (utState.blue && inR(x, y, utJumpRect)) { utJumpId = t.identifier; utState.jmp = true; }
+        else { utSoulId = t.identifier; utLastX = x; utLastY = y; }
+        continue;
+      }
       if (handleModalTap(x, y) || screenState !== SCREEN_PLAYING) continue;
-      if (Math.hypot(x - rstCx, y - rstCy) <= rstR * 1.4) { sprintToggled = false; inputSprint = false; inputFiring = false; resetGameplayState(); startCutscene(0); continue; }
+      if (Math.hypot(x - rstCx, y - rstCy) <= rstR * 1.4) { sprintToggled = false; inputSprint = false; inputFiring = false; resetGameplayState(); startStorySequence(0); continue; }
       if (Math.hypot(x - fireCx, y - fireCy) <= fireR * 1.25) { fireId = t.identifier; inputFiring = true; continue; }
       if (Math.hypot(x - wepCx, y - wepCy) <= wepR * 1.3) { pendingCycleWeapon = true; continue; }
       if (Math.hypot(x - useCx, y - useCy) <= useR * 1.3) { pendingInteract = true; continue; }
@@ -1845,6 +2496,18 @@
 
   uiCanvas.addEventListener("touchmove", (e) => {
     e.preventDefault();
+    if (screenState === SCREEN_UNDERTALE && utState.phase === 5) {
+      const u = Math.min(uiCanvas.width, uiCanvas.height);
+      for (const t of e.changedTouches) {
+        if (t.identifier === utSoulId) {
+          utState.ix = Math.max(-1, Math.min(1, (t.clientX - utLastX) / (u * 0.08)));
+          utState.iy = Math.max(-1, Math.min(1, (t.clientY - utLastY) / (u * 0.08)));
+          utLastX = t.clientX; utLastY = t.clientY;
+          utState.jmp = (utJumpId !== null) || (utState.blue && utState.iy < -0.35);
+        }
+      }
+      return;
+    }
     if (screenState !== SCREEN_PLAYING) return;
     for (const t of e.changedTouches) {
       if (t.identifier === joyId) updateJoy(t.clientX, t.clientY);
@@ -1855,6 +2518,8 @@
   function endTouch(e) {
     e.preventDefault();
     for (const t of e.changedTouches) {
+      if (t.identifier === utJumpId) { utJumpId = null; utState.jmp = false; }
+      if (t.identifier === utSoulId) { utSoulId = null; utState.ix = 0; utState.iy = 0; utState.jmp = utJumpId !== null; }
       if (fnfTouchLanes.has(t.identifier)) {
         const lane = fnfTouchLanes.get(t.identifier);
         fnfTouchLanes.delete(t.identifier);
@@ -1891,11 +2556,20 @@
     }
     if (e.code === "KeyE") pendingInteract = true;
     else if (e.code === "KeyQ") pendingCycleWeapon = true;
-    else if (e.code === "KeyR") { sprintToggled = false; inputSprint = false; resetGameplayState(); startCutscene(0); }
+    else if (e.code === "KeyR") { sprintToggled = false; inputSprint = false; resetGameplayState(); startStorySequence(0); }
+    else if (screenState === SCREEN_UNDERTALE) {
+      if (utState.phase === 5) {
+        if (e.code === "KeyA" || e.code === "ArrowLeft") utState.ix = -1;
+        else if (e.code === "KeyD" || e.code === "ArrowRight") utState.ix = 1;
+        else if (e.code === "KeyW" || e.code === "ArrowUp" || e.code === "Space") { utState.iy = -1; utState.jmp = true; }
+        else if (e.code === "KeyS" || e.code === "ArrowDown") utState.iy = 1;
+      } else if (e.code === "Space" || e.code === "Enter") utConfirm();
+    }
     else if (e.code === "Space" || e.code === "Enter") {
-      if (screenState === SCREEN_MENU) { resetGameplayState(); startCutscene(0); }
+      if (screenState === SCREEN_MENU) { resetGameplayState(); startStorySequence(0); }
+      else if (screenState === SCREEN_STORY) storyAdvance();
       else if (screenState === SCREEN_CUTSCENE) advanceCutscene();
-      else if (screenState === SCREEN_GAMEOVER || screenState === SCREEN_VICTORY) { resetGameplayState(); startCutscene(0); }
+      else if (screenState === SCREEN_GAMEOVER || screenState === SCREEN_VICTORY) { resetGameplayState(); startStorySequence(0); }
       else if (screenState === SCREEN_PLAYING) inputFiring = true;
     } else if (e.code === "ShiftLeft" || e.code === "ShiftRight") inputSprint = true;
     else { keysDown.add(e.code); syncKeys(); }
@@ -1905,6 +2579,7 @@
       const l = fnfLaneForKey(e.code);
       if (l !== -1) { fnfReleaseLane(l); return; }
     }
+    if (screenState === SCREEN_UNDERTALE && utState.phase === 5) { utState.ix = 0; utState.iy = 0; utState.jmp = false; return; }
     if (e.code === "Space" || e.code === "Enter") inputFiring = false;
     else if (e.code === "ShiftLeft" || e.code === "ShiftRight") inputSprint = sprintToggled;
     else { keysDown.delete(e.code); syncKeys(); }
@@ -1961,21 +2636,32 @@
       else if (tag === "NOTE") pickups.push({ kind: 5, id: ex, x, y, collected: false, respawnMs: 0 });
       else if (tag === "BUG_SPAWN") bugSpawns.push([x, y]);
     }
-    try {
-      const cTxt = await (await fetch("assets/fnf_chart.txt")).text();
-      let maxT = 39800;
-      for (const raw of cTxt.split(/\r?\n/)) {
-        const ln = raw.trim();
-        if (!ln || ln.startsWith("#")) continue;
-        const p = ln.split(/\s+/);
-        if (p.length < 4) continue;
-        const t = parseFloat(p[0]), lane = parseInt(p[1], 10) & 3, isP = parseInt(p[2], 10) !== 0;
-        const pitch = Math.max(0, Math.min(7, parseInt(p[3], 10))), hold = p.length >= 5 ? parseFloat(p[4]) : 0;
-        fnfChartTemplate.push({ timeMs: t, lane, isPlayer: isP, pitchIdx: pitch, holdMs: hold });
-        if (t + hold > maxT) maxT = t + hold;
-      }
-      fnfSongDurationMs = Math.max(40000, maxT + 800);
-    } catch (_) {}
+    const loadChart = async (file, arr) => {
+      try {
+        const cTxt = await (await fetch(`assets/${file}`)).text();
+        let maxT = 36000;
+        for (const raw of cTxt.split(/\r?\n/)) {
+          const ln = raw.trim(); if (!ln || ln.startsWith("#")) continue;
+          const p = ln.split(/\s+/); if (p.length < 4) continue;
+          const t = parseFloat(p[0]), lane = parseInt(p[1], 10) & 3, isP = parseInt(p[2], 10) !== 0;
+          const pitch = Math.max(0, Math.min(7, parseInt(p[3], 10))), hold = p.length >= 5 ? parseFloat(p[4]) : 0;
+          arr.push({ timeMs: t, lane, isPlayer: isP, pitchIdx: pitch, holdMs: hold });
+          if (t + hold > maxT) maxT = t + hold;
+        }
+        return maxT + 800;
+      } catch (_) { return 38000; }
+    };
+    fnfSong1Dur = await loadChart("fnf_chart.txt", fnfChart1);
+    fnfSong2Dur = await loadChart("fnf_chart2.txt", fnfChart2);
+    const loadImgOnly = (rel, key) => new Promise((res) => { const im = new Image(); im.onload = () => { loadedImgs[key] = im; res(); }; im.onerror = res; im.src = `assets/${rel}`; });
+    await Promise.all([
+      loadImgOnly("textures/ut_snuk.png", "ut_snuk"), loadImgOnly("textures/fw_spider.png", "fw_spider"),
+      loadImgOnly("textures/fw_phantom.png", "fw_phantom"), loadImgOnly("textures/fw_byte_laser.png", "fw_byte_laser"),
+      loadImgOnly("textures/fw_byte_heal.png", "fw_byte_heal"),
+      loadImgOnly("photos/photo_willow.jpg", "photo_willow"), loadImgOnly("photos/photo_hallway.jpg", "photo_hallway"),
+      loadImgOnly("photos/photo_chalkboard.jpg", "photo_chalkboard"), loadImgOnly("photos/photo_pie.jpg", "photo_pie"),
+      loadImgOnly("photos/photo_basement.jpg", "photo_basement"), loadImgOnly("photos/photo_stage.jpg", "photo_stage")
+    ]);
     resetGameplayState();
     screenState = SCREEN_MENU;
 
@@ -2014,6 +2700,10 @@
       while (tickAccum >= 1 / 60) { stepFixed60Hz(); tickAccum -= 1 / 60; }
 
       if (!crashed) {
+        if (screenState === SCREEN_STORY || screenState === SCREEN_FNAF_WORLD || screenState === SCREEN_UNDERTALE) {
+          gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+          drawUI(); requestAnimationFrame(frame); return;
+        }
         if (screenState === SCREEN_FNF) gl.clearColor(0.08 + 0.08 * fnfBeatPulse, 0.04, 0.16 + 0.10 * fnfBeatPulse, 1);
         else if (bossPhase === 4) gl.clearColor(0.55, 0.72, 0.88, 1);
         else gl.clearColor(0.15 * lightTintR, 0.15 * lightTintG, 0.18 * lightTintB, 1);
